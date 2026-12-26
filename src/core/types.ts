@@ -1,3 +1,29 @@
+import {
+  ActiveRunViewKind,
+  BuildingLevels,
+  CastleSaveData,
+  SavedActiveRunData,
+  SavedIntermissionData,
+  SaveKind,
+  SaveSlotData,
+  SaveSlotId,
+  SaveSlotsFileData,
+  SaveSlotWritePayload,
+} from '../types/save';
+
+export type {
+  ActiveRunViewKind,
+  BuildingLevels,
+  CastleSaveData,
+  SavedActiveRunData,
+  SavedIntermissionData,
+  SaveKind,
+  SaveSlotData,
+  SaveSlotId,
+  SaveSlotsFileData,
+  SaveSlotWritePayload,
+};
+
 export type UnitType = 'dwarf' | 'elf' | 'assassin';
 
 export type UnitBoardCode = 'K' | 'E' | 'A';
@@ -161,11 +187,19 @@ export interface FloorRunState {
   readonly heroPosition: GridPosition;
   readonly hero: RunHeroState;
   readonly army: readonly RunUnitStack[];
+  readonly buildingLevels: BuildingLevels;
   readonly backpackGold: number;
   readonly eventLog: readonly string[];
   readonly statusMessage: string;
   readonly activeEncounterPosition: GridPosition | null;
   readonly floorCleared: boolean;
+}
+
+export interface HospitalHealReport {
+  readonly hospitalLevel: number;
+  readonly healRatioPercent: number;
+  readonly totalRestoredHp: number;
+  readonly details: readonly string[];
 }
 
 export interface BoardPiece {
@@ -188,6 +222,7 @@ export interface BoardPiece {
   readonly speed: number;
   readonly range: number;
   readonly position: GridPosition;
+  readonly playerAuraValue: number;
   readonly activeAuraHeroId: HeroId | null;
   readonly enemyAuraDmgBonus: number;
   readonly activeEnemyAuraDmgBonus: number;
@@ -217,6 +252,7 @@ export interface RestStopState {
   readonly purchasesUsed: number;
   readonly purchaseLimit: number;
   readonly healCost: number;
+  readonly healedAtRestStop: boolean;
   readonly statusMessage: string;
 }
 
@@ -260,6 +296,8 @@ export interface BattleState {
   readonly result: BattleResult | null;
   readonly encounterTitle: string;
   readonly selectedHeroId: HeroId;
+  readonly tavernLevel: number;
+  readonly forgeLevel: number;
   readonly activeSide: BattleSide;
   readonly turnNumber: number;
   readonly initialRoster: readonly BoardPiece[];

@@ -1,46 +1,49 @@
 import { RunSummaryData } from '../core/types';
 import { HERO_DEFINITIONS } from '../data';
+import { assetManager } from '../render/assets';
+import { renderHeroPortraitMarkup } from './portrait';
 
 export interface RunSummaryScreenCallbacks {
-  readonly onStartNewRun: (arenaNumber: number) => void;
+  readonly onReturnToCastle: () => void;
 }
 
 export class RunSummaryScreenController {
+  private readonly rootContainer: HTMLElement;
   private readonly summary: RunSummaryData;
   private readonly callbacks: RunSummaryScreenCallbacks;
-  private readonly primaryButton: HTMLButtonElement;
-  private readonly nextArenaButton: HTMLButtonElement | null;
+  private readonly unsubscribeAssets: () => void;
 
   public constructor(
     rootContainer: HTMLElement,
     summary: RunSummaryData,
     callbacks: RunSummaryScreenCallbacks
   ) {
+    this.rootContainer = rootContainer;
     this.summary = summary;
     this.callbacks = callbacks;
 
-    rootContainer.innerHTML = this.createLayoutMarkup();
-    this.primaryButton = this.requireElement<HTMLButtonElement>(
-      rootContainer,
-      '#summary-new-run-btn'
-    );
-    this.nextArenaButton = rootContainer.querySelector<HTMLButtonElement>(
-      '#summary-next-arena-btn'
-    );
-
-    this.bindEvents();
+    assetManager.preloadAll();
+    this.render();
+    this.unsubscribeAssets = assetManager.subscribe(() => {
+      this.render();
+    });
   }
 
   public destroy(): void {
-    void 0;
+    this.unsubscribeAssets();
   }
 
-  private requireElement<T extends Element>(parent: ParentNode, selector: string): T {
-    const element = parent.querySelector<T>(selector);
-    if (element === null) {
-      throw new Error(`Brak wymaganego elementu ekranu podsumowania: ${selector}`);
+  private render(): void {
+    this.rootContainer.innerHTML = this.createLayoutMarkup();
+    const returnButton = this.rootContainer.querySelector<HTMLButtonElement>(
+      '#summary-return-castle-btn'
+    );
+    if (returnButton === null) {
+      throw new Error('Brak wymaganego elementu ekranu podsumowania: #summary-return-castle-btn');
     }
-    return element;
+    returnButton.addEventListener('click', () => {
+      this.callbacks.onReturnToCastle();
+    });
   }
 
   private createLayoutMarkup(): string {
@@ -63,14 +66,14 @@ export class RunSummaryScreenController {
     const titleText = isVictory
       ? `🏆 Zwycięstwo na Arenie ${this.summary.arenaNumber}!`
       : isEvacuation
-        ? '🏰 Powrót do Zamku'
+        ? '🏰 Ewakuacja do Zamku'
         : '💀 Porażka w boju';
 
     const leadText = isVictory
-      ? `${heroDef.name} pokonał Arcywroga na Piętrze 3! Całe Złoto w plecaku zostało pomnożone przez x2.0 i przelane do Skarbca.`
+      ? `${heroDef.name} pokonał Arcywroga na Piętrze 3! Całe Złoto w plecaku zostało pomnożone przez x2.0 i zapisane w Skarbcu Zamku.`
       : isEvacuation
-        ? `${heroDef.name} bezpiecznie wycofał armię po Piętrze ${this.summary.reachedFloor}. 100% Złota w plecaku trafiło do Skarbca.`
-        : `${heroDef.name} poległ na Piętrze ${this.summary.reachedFloor}${this.summary.defeatEncounterLabel !== null ? ` (${this.summary.defeatEncounterLabel})` : ''}. Zgodnie z zasadami 30% Złota w plecaku zostało uratowane, a 70% przepadło.`;
+        ? `${heroDef.name} bezpiecznie wycofał armię po Piętrze ${this.summary.reachedFloor}. 100% Złota w plecaku trafiło do Skarbca Zamku.`
+        : `${heroDef.name} poległ na Piętrze ${this.summary.reachedFloor}${this.summary.defeatEncounterLabel !== null ? ` (${this.summary.defeatEncounterLabel})` : ''}. Zgodnie z zasadami 30% Złota w plecaku zostało uratowane do Skarbca, a 70% przepadło.`;
 
     const breakdownRows = this.buildBreakdownRowsMarkup();
 
@@ -78,18 +81,8 @@ export class RunSummaryScreenController {
       this.summary.unlockedNextArenaNumber !== null
         ? `
           <div class="run-summary-unlock-banner">
-            ✨ Odblokowano <strong>Arenę ${this.summary.unlockedNextArenaNumber}</strong>! (Wrogowie zyskują wyższe statystyki, a nagrody w złocie rosną.)
+            ✨ Odblokowano <strong>Arenę ${this.summary.unlockedNextArenaNumber}</strong>! Możesz ją wybrać przed kolejną wyprawą w Zamku.
           </div>
-        `
-        : '';
-
-    const nextArenaButtonMarkup =
-      this.summary.unlockedNextArenaNumber !== null
-        ? `
-          <button id="summary-next-arena-btn" type="button" class="game-btn game-btn-gold">
-            <span class="btn-icon">🔥</span>
-            <span>ROZPOCZNIJ ARENĘ ${this.summary.unlockedNextArenaNumber}</span>
-          </button>
         `
         : '';
 
@@ -97,11 +90,19 @@ export class RunSummaryScreenController {
       ? 'game-btn game-btn-emerald'
       : isEvacuation
         ? 'game-btn game-btn-blue'
-        : 'game-btn game-btn-ruby';
+        : 'game-btn game-btn-gold';
 
     return `
       <div class="run-summary-screen">
-        <div class="run-summary-card ${cardVariantClass}">
+        <div class="run-summary-card fantasy-ornate-panel ${cardVariantClass}">
+          <div class="run-summary-hero-crest">
+            ${renderHeroPortraitMarkup({
+              heroId: this.summary.heroId,
+              size: 'lg',
+              showCodeBadge: true,
+              locked: !isVictory && !isEvacuation,
+            })}
+          </div>
           <div class="result-eyebrow">${eyebrowText}</div>
           <h1 class="run-summary-title">${titleText}</h1>
           <p class="run-summary-lead">${leadText}</p>
@@ -113,10 +114,9 @@ export class RunSummaryScreenController {
           ${unlockBannerMarkup}
 
           <div class="run-summary-actions">
-            ${nextArenaButtonMarkup}
-            <button id="summary-new-run-btn" type="button" class="${primaryButtonClass}">
-              <span class="btn-icon">⚔️</span>
-              <span>NOWA WYPRAWA (ARENA ${this.summary.arenaNumber})</span>
+            <button id="summary-return-castle-btn" type="button" class="${primaryButtonClass}">
+              <span class="btn-icon">🏰</span>
+              <span>Wróć do Zamku</span>
             </button>
           </div>
         </div>
@@ -180,24 +180,11 @@ export class RunSummaryScreenController {
 
     rows.push(`
       <div class="summary-row summary-row-vault">
-        <span>🏰 Skarbiec (sesja)</span>
+        <span>🏰 Skarbiec w Zamku (zapisano)</span>
         <strong>${this.summary.vaultGoldBefore} zł → ${this.summary.vaultGoldAfter} zł</strong>
       </div>
     `);
 
     return rows.join('');
-  }
-
-  private bindEvents(): void {
-    this.primaryButton.addEventListener('click', () => {
-      this.callbacks.onStartNewRun(this.summary.arenaNumber);
-    });
-
-    if (this.nextArenaButton !== null && this.summary.unlockedNextArenaNumber !== null) {
-      const nextArena = this.summary.unlockedNextArenaNumber;
-      this.nextArenaButton.addEventListener('click', () => {
-        this.callbacks.onStartNewRun(nextArena);
-      });
-    }
   }
 }

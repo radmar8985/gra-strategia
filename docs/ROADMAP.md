@@ -28,10 +28,22 @@ Realizuj etapy wyłącznie w podanej kolejności. Każdy etap musi kończyć si�
 - [x] Obsługa pełnego rozliczenia złota: 30% przy śmierci, 100% przy ewakuacji, x2.0 przy wygranej Arenie oraz skalowanie Areny N.
 
 ## Etap 5: Zamek (Hub), meta-progresja i lokalny zapis `save.json`
-- [ ] Ekran Zamku jako punkt startowy aplikacji: wyświetlanie Skarbca, rozbudowa 4 budynków (Koszary, Tawerna, Kuźnia, Szpital) według kosztów z `docs/BALANCE.md`.
-- [ ] Wybór odblokowanego bohatera (Wódz, Bastion, Zielarz) i wybór odblokowanej Areny przed startem runa.
-- [ ] Podpięcie wszystkich bonusów z budynków do startowej armii, statystyk jednostek, mocy aur, limitów w Przystanku oraz leczenia po walce.
-- [ ] Automatyczny zapis i odczyt postępu Zamku do pliku `save.json` w `app.getPath('userData')` przez IPC (`electron/main.ts` + `electron/preload.ts`) + przycisk „Resetuj zapis” oraz „Wyjdź z gry” w menu Zamku.
+- [x] Ekran Zamku jako punkt startowy aplikacji: wyświetlanie Skarbca, rozbudowa 4 budynków (Koszary, Tawerna, Kuźnia, Szpital) według kosztów z `docs/BALANCE.md`.
+- [x] Wybór odblokowanego bohatera (Wódz, Bastion, Zielarz) i wybór odblokowanej Areny przed startem runa.
+- [x] Podpięcie wszystkich bonusów z budynków do startowej armii, statystyk jednostek, mocy aur, limitów w Przystanku oraz leczenia po walce.
+- [x] Automatyczny zapis i odczyt postępu Zamku do pliku `save.json` w `app.getPath('userData')` przez IPC (`electron/main.ts` + `electron/preload.ts`) + przycisk „Resetuj zapis” oraz „Wyjdź z gry” w menu Zamku.
+
+## Etap 5.5: Menu startowe, sloty zapisu i autozapis wyprawy
+- [x] Rozszerzenie formatu `save.json` do wersji `version: 2` (`lastSlotId`, 3 sloty zapisu z pełną serializacją aktywnej wyprawy na mapie lub Przystanku), automatyczna migracja zapisu z Etapu 5 do Slotu 1 oraz rozbudowa mostka IPC (`loadSlots`, `saveSlot`, `deleteSlot`, `resetAllSaves`, `quitApp`).
+- [x] Ekran Menu startowego jako nowy punkt wejścia aplikacji: przyciski „Kontynuuj”, „Nowa gra” (wybór slotu 1–3 z potwierdzeniem nadpisania), „Wczytaj zapis” (podgląd 3 slotów, wczytywanie i usuwanie z potwierdzeniem) oraz „Wyjdź z gry”.
+- [x] Autozapis aktywnego slotu po kluczowych zdarzeniach w Zamku i podczas wyprawy, ręczny przycisk „Zapisz grę” i „Menu główne” na ekranach Zamku, Mapy, Przystanku i Walki (z blokadą zapisu i potwierdzeniem powrotu podczas bitwy), reset pojedynczego slotu w Zamku oraz nieblokujące powiadomienia toast.
+- [x] Aktualizacja `--smoke-test` w `electron/main.ts` pod Menu startowe („Nowa gra” i „Wczytaj zapis”).
+
+## Etap 5.8: Oprawa graficzna, klimatyczny UI i silnik sprite'ów pod animacje
+- [x] Manifest zasobów ze ścieżkami względnymi `./assets/...`, nieblokujący `AssetManager` z bezpiecznym fallbackiem Canvas/UI (zero błędów `console.error` przy brakujących plikach) oraz `SpriteSheetConfig` i silnik animacji proceduralnych/poklatkowych (`src/render/assets.ts`, `src/render/animator.ts`).
+- [x] Pętla `requestAnimationFrame` dla siatki walki 8x8: teksturowana kamienna arena z winietą, pulsujące aury gracza i Arcywroga, modele postaci z cieniem i odbiciem wrogów, animacje oddychania (idle), płynnego ruchu, doskoku wręcz, pocisków dystansowych (Elf, Zielarz, Arcywróg), błysku trafienia oraz unoszących się liczb (`-DMG` / `+HP`) zsynchronizowane z turą AI.
+- [x] Pętla `requestAnimationFrame` dla mapy piętra 12x8: teksturowany teren, graficzne góry, złoto, spawnery z emblematem jednostki, obozy wrogów, wrota bossa z poświatą, animowana ścieżka BFS oraz płynny marsz modelu bohatera z podskokiem.
+- [x] Klimatyczny interfejs dark fantasy mieszczący się w `1280x720` bez przewijania: Menu startowe z ilustracją tła, interaktywna panorama Zamku z 4 warstwami rozbudowywanych budynków (poziom 0 jako sylwetka/plac, poziomy 1–5 z odznaką, blaskiem i podświetleniem karty po kliknięciu), Przystanek z tłem obozu oraz wspólny komponent portretów jednostek i bohaterów.
 
 ## Etap 6: Budowanie instalatora Windows `.exe` i przygotowanie pod GitHub
 - [ ] Konfiguracja `electron-builder` w `package.json` dla targetu Windows (`nsis` — instalator z wyborem folderu oraz `portable` — pojedynczy plik `.exe`) ze skryptem `npm run dist:win`.

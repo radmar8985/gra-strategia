@@ -7,47 +7,88 @@ import {
   createNextFloorRunState,
   healFloorRunArmy,
 } from '../core/floorMap';
+import {
+  addVaultGoldInSave,
+  applyRunSummaryToSave,
+  createDefaultCastleSave,
+  normalizeCastleSave,
+  selectArenaInSave,
+  selectHeroInSave,
+  unlockNextArenaInSave,
+  upgradeBuildingInSave,
+} from '../core/metaProgression';
 import { buildRunSummary, createRestStopState } from '../core/runLoop';
 import {
+  applySlotDeleteToFile,
+  applySlotWriteToFile,
+  deserializeActiveRun,
+  getSaveSlotById,
+  serializeActiveRun,
+} from '../core/saveSlots';
+import {
+  ActiveRunViewKind,
   BattleState,
+  BuildingId,
+  CastleSaveData,
   EnemyEncounterSpec,
   FloorRunState,
   HeroId,
   RestStopState,
   RunSummaryData,
+  SaveKind,
+  SaveSlotId,
+  SaveSlotsFileData,
+  SaveSlotWritePayload,
 } from '../core/types';
 import { BattleScreenController } from './battleHud';
+import { CastleScreenController } from './castleScreen';
 import { DevToolbarController } from './devToolbar';
 import { MapScreenController } from './mapHud';
 import { RestStopScreenController } from './restStopScreen';
 import { RunSummaryScreenController } from './runSummaryScreen';
+import {
+  enqueueSaveSlotDelete,
+  enqueueSaveSlotWrite,
+  isDesktopDevMode,
+  loadSaveSlotsFile,
+  requestAppQuit,
+} from './saveClient';
+import { SaveToastController } from './saveToast';
+import { StartMenuScreenController } from './startMenuScreen';
 
 export interface ManagedScreenView {
   destroy(): void;
 }
 
-type ActiveScreenKind = 'map' | 'battle' | 'restStop' | 'summary';
+type ActiveScreenKind =
+  | 'startMenu'
+  | 'castle'
+  | 'map'
+  | 'battle'
+  | 'restStop'
+  | 'summary';
 
-const DEV_GOLD_BONUS = 100;
+const DEV_RUN_GOLD_BONUS = 100;
+const DEV_VAULT_GOLD_BONUS = 500;
 
 export class GameViewManager {
   private readonly appRoot: HTMLElement;
+  private readonly saveToast: SaveToastController;
   private readonly devToolbar: DevToolbarController | null = null;
   private activeView: ManagedScreenView | null = null;
-  private activeScreenKind: ActiveScreenKind = 'map';
-  private floorRunState: FloorRunState;
+  private activeScreenKind: ActiveScreenKind = 'startMenu';
+  private slotsFile: SaveSlotsFileData;
+  private activeSlotId: SaveSlotId = 1;
+  private castleSave: CastleSaveData = createDefaultCastleSave();
+  private floorRunState: FloorRunState | null = null;
   private restStopState: RestStopState | null = null;
-  private sessionVaultGold = 0;
 
-  public constructor(appRoot: HTMLElement) {
+  public constructor(appRoot: HTMLElement, initialSlotsFile: SaveSlotsFileData) {
     this.appRoot = appRoot;
-    this.floorRunState = createFloorRunState({
-      arenaNumber: 1,
-      floorNumber: 1,
-      heroId: 'warlord',
-    });
+    this.slotsFile = initialSlotsFile;
+    this.saveToast = new SaveToastController(document.body);
 
-    if (import.meta.env.DEV) {
+    if (isDesktopDevMode()) {
       this.devToolbar = new DevToolbarController(document.body, {
         onWinBattle: () => {
           this.handleDevWinBattle();
@@ -64,10 +105,16 @@ export class GameViewManager {
         onAddUnits: () => {
           this.handleDevAddUnits();
         },
+        onAddVaultGold: () => {
+          this.handleDevAddVaultGold();
+        },
+        onUnlockNextArena: () => {
+          this.handleDevUnlockNextArena();
+        },
       });
     }
 
-    this.mountMapScreen();
+    this.mountStartMenuScreen();
   }
 
   private mountView(
@@ -84,6 +131,53 @@ export class GameViewManager {
     this.syncDevToolbarContext();
   }
 
+  private saveActiveSlot(
+    saveKind: SaveKind,
+    activeRunView: ActiveRunViewKind | null,
+    showToast = true
+  ): void {
+    const activeRun =
+      activeRunView !== null && this.floorRunState !== null
+        ? serializeActiveRun(activeRunView, this.floorRunState, this.restStopState)
+        : null;
+
+    const payload: SaveSlotWritePayload = {
+      slotId: this.activeSlotId,
+      saveKind,
+      meta: this.castleSave,
+      activeRun,
+    };
+
+    this.slotsFile = applySlotWriteToFile(this.slotsFile, payload);
+    void enqueueSaveSlotWrite(payload).then((persisted) => {
+      this.slotsFile = persisted;
+    });
+
+    if (showToast) {
+      this.saveToast.show(saveKind);
+    }
+  }
+
+  private markSlotAsLastOpened(slotId: SaveSlotId): void {
+    const slot = getSaveSlotById(this.slotsFile, slotId);
+    if (!slot.occupied) {
+      return;
+    }
+
+    const payload: SaveSlotWritePayload = {
+      slotId,
+      saveKind: slot.lastSaveKind,
+      meta: slot.meta,
+      activeRun: slot.activeRun,
+      preserveMetadata: true,
+    };
+
+    this.slotsFile = applySlotWriteToFile(this.slotsFile, payload);
+    void enqueueSaveSlotWrite(payload).then((persisted) => {
+      this.slotsFile = persisted;
+    });
+  }
+
   private syncDevToolbarContext(): void {
     if (this.devToolbar === null) {
       return;
@@ -95,14 +189,24 @@ export class GameViewManager {
       this.activeView.isBattleActive();
 
     const canModifyRunState =
-      this.activeScreenKind === 'map' ||
-      this.activeScreenKind === 'restStop' ||
-      isBattleActive;
+      this.floorRunState !== null &&
+      (this.activeScreenKind === 'map' ||
+        this.activeScreenKind === 'restStop' ||
+        isBattleActive);
+
+    const canModifyCastleState = this.activeScreenKind === 'castle';
+
+    const floorLabel =
+      this.floorRunState !== null
+        ? `Slot ${this.activeSlotId} · Mapa (P${this.floorRunState.floorNumber})`
+        : 'Mapa';
 
     const screenLabelByKind: Readonly<Record<ActiveScreenKind, string>> = {
-      map: `Mapa (P${this.floorRunState.floorNumber})`,
+      startMenu: 'Menu startowe',
+      castle: `Slot ${this.activeSlotId} · Zamek`,
+      map: floorLabel,
       battle: isBattleActive ? 'Walka' : 'Walka (koniec)',
-      restStop: 'Przystanek',
+      restStop: `Slot ${this.activeSlotId} · Przystanek`,
       summary: 'Podsumowanie',
     };
 
@@ -110,7 +214,30 @@ export class GameViewManager {
       screenLabel: screenLabelByKind[this.activeScreenKind],
       canResolveBattle: isBattleActive,
       canModifyRunState,
+      canModifyCastleState,
     });
+  }
+
+  private handleDevAddVaultGold(): void {
+    if (this.activeScreenKind !== 'castle') {
+      return;
+    }
+    this.castleSave = addVaultGoldInSave(this.castleSave, DEV_VAULT_GOLD_BONUS);
+    this.saveActiveSlot('auto', null);
+    if (this.activeView instanceof CastleScreenController) {
+      this.activeView.setSaveData(this.castleSave);
+    }
+  }
+
+  private handleDevUnlockNextArena(): void {
+    if (this.activeScreenKind !== 'castle') {
+      return;
+    }
+    this.castleSave = unlockNextArenaInSave(this.castleSave);
+    this.saveActiveSlot('auto', null);
+    if (this.activeView instanceof CastleScreenController) {
+      this.activeView.setSaveData(this.castleSave);
+    }
   }
 
   private handleDevWinBattle(): void {
@@ -126,7 +253,12 @@ export class GameViewManager {
   }
 
   private handleDevHealArmy(): void {
-    if (this.activeScreenKind === 'summary') {
+    if (
+      this.floorRunState === null ||
+      this.activeScreenKind === 'startMenu' ||
+      this.activeScreenKind === 'castle' ||
+      this.activeScreenKind === 'summary'
+    ) {
       return;
     }
 
@@ -152,7 +284,12 @@ export class GameViewManager {
   }
 
   private handleDevAddGold(): void {
-    if (this.activeScreenKind === 'summary') {
+    if (
+      this.floorRunState === null ||
+      this.activeScreenKind === 'startMenu' ||
+      this.activeScreenKind === 'castle' ||
+      this.activeScreenKind === 'summary'
+    ) {
       return;
     }
 
@@ -160,7 +297,7 @@ export class GameViewManager {
       return;
     }
 
-    this.floorRunState = addGoldToFloorRun(this.floorRunState, DEV_GOLD_BONUS);
+    this.floorRunState = addGoldToFloorRun(this.floorRunState, DEV_RUN_GOLD_BONUS);
 
     if (this.activeView instanceof MapScreenController) {
       this.activeView.setFloorRunState(this.floorRunState);
@@ -173,7 +310,12 @@ export class GameViewManager {
   }
 
   private handleDevAddUnits(): void {
-    if (this.activeScreenKind === 'summary') {
+    if (
+      this.floorRunState === null ||
+      this.activeScreenKind === 'startMenu' ||
+      this.activeScreenKind === 'castle' ||
+      this.activeScreenKind === 'summary'
+    ) {
       return;
     }
 
@@ -198,33 +340,184 @@ export class GameViewManager {
     }
   }
 
-  private startFreshRun(heroId: HeroId, arenaNumber: number): void {
+  private mountStartMenuScreen(): void {
+    this.floorRunState = null;
+    this.restStopState = null;
+
+    this.mountView(
+      'startMenu',
+      (container) =>
+        new StartMenuScreenController(container, this.slotsFile, {
+          onContinueSlot: (slotId: SaveSlotId) => {
+            this.openOccupiedSlot(slotId);
+          },
+          onLoadSlot: (slotId: SaveSlotId) => {
+            this.openOccupiedSlot(slotId);
+          },
+          onStartNewGameInSlot: (slotId: SaveSlotId) => {
+            this.startFreshCampaignInSlot(slotId);
+          },
+          onDeleteSlot: (slotId: SaveSlotId) => {
+            this.slotsFile = applySlotDeleteToFile(this.slotsFile, slotId);
+            if (this.activeView instanceof StartMenuScreenController) {
+              this.activeView.setSlotsFile(this.slotsFile);
+            }
+            void enqueueSaveSlotDelete(slotId).then((persisted) => {
+              this.slotsFile = persisted;
+              if (this.activeView instanceof StartMenuScreenController) {
+                this.activeView.setSlotsFile(this.slotsFile);
+              }
+            });
+          },
+          onQuitApp: () => {
+            void requestAppQuit();
+          },
+        })
+    );
+
+    void loadSaveSlotsFile().then((freshFile) => {
+      this.slotsFile = freshFile;
+      if (this.activeView instanceof StartMenuScreenController) {
+        this.activeView.setSlotsFile(this.slotsFile);
+      }
+    });
+  }
+
+  private startFreshCampaignInSlot(slotId: SaveSlotId): void {
+    this.activeSlotId = slotId;
+    this.castleSave = createDefaultCastleSave();
+    this.floorRunState = null;
+    this.restStopState = null;
+    this.saveActiveSlot('auto', null);
+    this.mountCastleScreen();
+  }
+
+  private openOccupiedSlot(slotId: SaveSlotId): void {
+    const slot = getSaveSlotById(this.slotsFile, slotId);
+    if (!slot.occupied) {
+      return;
+    }
+
+    this.activeSlotId = slotId;
+    this.castleSave = normalizeCastleSave(slot.meta);
+    this.markSlotAsLastOpened(slotId);
+
+    if (slot.activeRun === null) {
+      this.floorRunState = null;
+      this.restStopState = null;
+      this.mountCastleScreen();
+      return;
+    }
+
+    const restored = deserializeActiveRun(slot.activeRun);
+    this.floorRunState = restored.floorState;
+    this.restStopState = restored.restStopState;
+
+    if (restored.view === 'intermission' && restored.restStopState !== null) {
+      this.mountRestStopScreenWithState(restored.restStopState);
+      return;
+    }
+
+    this.mountMapScreen();
+  }
+
+  private mountCastleScreen(): void {
+    this.floorRunState = null;
+    this.restStopState = null;
+
+    this.mountView(
+      'castle',
+      (container) =>
+        new CastleScreenController(
+          container,
+          this.activeSlotId,
+          this.castleSave,
+          {
+            onUpgradeBuilding: (buildingId: BuildingId) => {
+              const result = upgradeBuildingInSave(this.castleSave, buildingId);
+              if (!result.upgraded) {
+                return;
+              }
+              this.castleSave = result.save;
+              this.saveActiveSlot('auto', null);
+              if (this.activeView instanceof CastleScreenController) {
+                this.activeView.setSaveData(this.castleSave);
+              }
+            },
+            onSelectHero: (heroId: HeroId) => {
+              if (heroId === this.castleSave.selectedHeroId) {
+                return;
+              }
+              const nextSave = selectHeroInSave(this.castleSave, heroId);
+              if (nextSave.selectedHeroId === this.castleSave.selectedHeroId) {
+                return;
+              }
+              this.castleSave = nextSave;
+              this.saveActiveSlot('auto', null);
+              if (this.activeView instanceof CastleScreenController) {
+                this.activeView.setSaveData(this.castleSave);
+              }
+            },
+            onSelectArena: (arenaNumber: number) => {
+              const nextSave = selectArenaInSave(this.castleSave, arenaNumber);
+              if (nextSave.selectedArena === this.castleSave.selectedArena) {
+                return;
+              }
+              this.castleSave = nextSave;
+              this.saveActiveSlot('auto', null);
+              if (this.activeView instanceof CastleScreenController) {
+                this.activeView.setSaveData(this.castleSave);
+              }
+            },
+            onStartExpedition: () => {
+              this.startExpeditionFromCastle();
+            },
+            onManualSave: () => {
+              this.saveActiveSlot('manual', null);
+            },
+            onReturnToMainMenu: () => {
+              this.mountStartMenuScreen();
+            },
+            onResetSaveConfirmed: () => {
+              this.castleSave = createDefaultCastleSave();
+              this.floorRunState = null;
+              this.restStopState = null;
+              this.saveActiveSlot('manual', null);
+              if (this.activeView instanceof CastleScreenController) {
+                this.activeView.setSaveData(this.castleSave);
+              }
+            },
+            onQuitApp: () => {
+              void requestAppQuit();
+            },
+          }
+        )
+    );
+  }
+
+  private startExpeditionFromCastle(): void {
     this.restStopState = null;
     this.floorRunState = createFloorRunState({
-      arenaNumber,
+      arenaNumber: this.castleSave.selectedArena,
       floorNumber: 1,
-      heroId,
+      heroId: this.castleSave.selectedHeroId,
+      buildingLevels: this.castleSave.buildings,
     });
+    this.saveActiveSlot('auto', 'map');
     this.mountMapScreen();
   }
 
   private mountMapScreen(): void {
+    const activeFloorState = this.floorRunState;
+    if (activeFloorState === null) {
+      this.mountCastleScreen();
+      return;
+    }
+
     this.mountView(
       'map',
       (container) =>
-        new MapScreenController(container, this.floorRunState, this.sessionVaultGold, {
-          onSelectTestHeroAndReset: (heroId: HeroId) => {
-            this.startFreshRun(heroId, this.floorRunState.arenaNumber);
-          },
-          onSelectTestArenaAndReset: (arenaNumber: number) => {
-            this.startFreshRun(this.floorRunState.hero.heroId, arenaNumber);
-          },
-          onResetFloorTest: () => {
-            this.startFreshRun(
-              this.floorRunState.hero.heroId,
-              this.floorRunState.arenaNumber
-            );
-          },
+        new MapScreenController(container, this.activeSlotId, activeFloorState, {
           onStateChanged: (nextState: FloorRunState) => {
             this.floorRunState = nextState;
           },
@@ -235,34 +528,60 @@ export class GameViewManager {
             this.floorRunState = nextState;
             this.mountBattleScreen(encounter);
           },
+          onManualSave: (currentState: FloorRunState) => {
+            this.floorRunState = currentState;
+            this.saveActiveSlot('manual', 'map');
+          },
+          onReturnToMainMenu: () => {
+            this.mountStartMenuScreen();
+          },
         })
     );
   }
 
   private mountBattleScreen(encounter: EnemyEncounterSpec): void {
+    const activeFloorState = this.floorRunState;
+    if (activeFloorState === null) {
+      this.mountCastleScreen();
+      return;
+    }
+
     const initialBattleState = createRunEncounterBattleState({
-      hero: this.floorRunState.hero,
-      army: this.floorRunState.army,
+      hero: activeFloorState.hero,
+      army: activeFloorState.army,
       encounter,
-      arenaNumber: this.floorRunState.arenaNumber,
-      floorNumber: this.floorRunState.floorNumber,
+      arenaNumber: activeFloorState.arenaNumber,
+      floorNumber: activeFloorState.floorNumber,
+      tavernLevel: activeFloorState.buildingLevels.tavern,
+      forgeLevel: activeFloorState.buildingLevels.forge,
     });
 
     this.mountView(
       'battle',
       (container) =>
         new BattleScreenController(container, {
+          slotId: this.activeSlotId,
           initialBattleState,
           encounter,
-          floorNumber: this.floorRunState.floorNumber,
+          floorNumber: activeFloorState.floorNumber,
           onVictoryResolved: (finalBattleState: BattleState) => {
-            this.floorRunState = applyBattleVictoryToFloorRun(
+            if (this.floorRunState === null) {
+              return null;
+            }
+            const resolution = applyBattleVictoryToFloorRun(
               this.floorRunState,
               finalBattleState,
               encounter
             );
+            this.floorRunState = resolution.state;
+            return resolution.hospitalReport;
           },
           onContinueAfterVictory: () => {
+            if (this.floorRunState === null) {
+              this.mountCastleScreen();
+              return;
+            }
+
             if (encounter.isFinalBoss) {
               this.finishRunAndShowSummary('victory', encounter.goldReward, null);
               return;
@@ -270,16 +589,21 @@ export class GameViewManager {
 
             if (
               encounter.isBoss &&
-              (this.floorRunState.floorNumber === 1 || this.floorRunState.floorNumber === 2)
+              (this.floorRunState.floorNumber === 1 ||
+                this.floorRunState.floorNumber === 2)
             ) {
-              this.mountRestStopScreen(this.floorRunState.floorNumber);
+              this.enterFreshRestStopAfterMiniboss(this.floorRunState.floorNumber);
               return;
             }
 
+            this.saveActiveSlot('auto', 'map');
             this.mountMapScreen();
           },
           onDefeatConfirmed: () => {
             this.finishRunAndShowSummary('defeat', null, encounter.label);
+          },
+          onReturnToMainMenuConfirmed: () => {
+            this.mountStartMenuScreen();
           },
           onBattleStateChanged: () => {
             this.syncDevToolbarContext();
@@ -288,34 +612,68 @@ export class GameViewManager {
     );
   }
 
-  private mountRestStopScreen(completedFloor: 1 | 2): void {
-    this.restStopState = createRestStopState(completedFloor);
-    const activeRestStop = this.restStopState;
+  private enterFreshRestStopAfterMiniboss(completedFloor: 1 | 2): void {
+    const activeFloorState = this.floorRunState;
+    if (activeFloorState === null) {
+      this.mountCastleScreen();
+      return;
+    }
+
+    const freshRestStop = createRestStopState(
+      completedFloor,
+      activeFloorState.buildingLevels.barracks,
+      activeFloorState.buildingLevels.hospital
+    );
+    this.restStopState = freshRestStop;
+    this.saveActiveSlot('auto', 'intermission');
+    this.mountRestStopScreenWithState(freshRestStop);
+  }
+
+  private mountRestStopScreenWithState(activeRestStop: RestStopState): void {
+    const activeFloorState = this.floorRunState;
+    if (activeFloorState === null) {
+      this.mountCastleScreen();
+      return;
+    }
+
+    this.restStopState = activeRestStop;
 
     this.mountView(
       'restStop',
       (container) =>
         new RestStopScreenController(
           container,
-          this.floorRunState,
+          this.activeSlotId,
+          activeFloorState,
           activeRestStop,
-          this.sessionVaultGold,
+          this.castleSave.vaultGold,
           {
             onStateChanged: (nextFloorState: FloorRunState, nextRestStop: RestStopState) => {
               this.floorRunState = nextFloorState;
               this.restStopState = nextRestStop;
             },
             onProceedToNextFloor: (nextFloorNumber: 2 | 3) => {
+              if (this.floorRunState === null) {
+                this.mountCastleScreen();
+                return;
+              }
               this.restStopState = null;
               this.floorRunState = createNextFloorRunState(
                 this.floorRunState,
                 nextFloorNumber
               );
+              this.saveActiveSlot('auto', 'map');
               this.mountMapScreen();
             },
             onEvacuateToCastle: () => {
               this.restStopState = null;
               this.finishRunAndShowSummary('evacuation', null, null);
+            },
+            onManualSave: () => {
+              this.saveActiveSlot('manual', 'intermission');
+            },
+            onReturnToMainMenu: () => {
+              this.mountStartMenuScreen();
             },
           }
         )
@@ -327,14 +685,24 @@ export class GameViewManager {
     finalBossRewardGold: number | null,
     defeatEncounterLabel: string | null
   ): void {
+    if (this.floorRunState === null) {
+      this.mountCastleScreen();
+      return;
+    }
+
     const summary = buildRunSummary({
       outcome,
       floorState: this.floorRunState,
-      vaultGoldBefore: this.sessionVaultGold,
+      vaultGoldBefore: this.castleSave.vaultGold,
+      maxUnlockedArenaBefore: this.castleSave.maxUnlockedArena,
       finalBossRewardGold,
       defeatEncounterLabel,
     });
-    this.sessionVaultGold = summary.vaultGoldAfter;
+
+    this.castleSave = applyRunSummaryToSave(this.castleSave, summary);
+    this.floorRunState = null;
+    this.restStopState = null;
+    this.saveActiveSlot('auto', null);
     this.mountRunSummaryScreen(summary);
   }
 
@@ -343,8 +711,8 @@ export class GameViewManager {
       'summary',
       (container) =>
         new RunSummaryScreenController(container, summary, {
-          onStartNewRun: (arenaNumber: number) => {
-            this.startFreshRun(this.floorRunState.hero.heroId, arenaNumber);
+          onReturnToCastle: () => {
+            this.mountCastleScreen();
           },
         })
     );

@@ -6,6 +6,13 @@ import {
   UNIT_TYPES_ORDER,
 } from '../data';
 import {
+  formatHeroFullAuraDescription,
+  getHeroAuraValue,
+  getHeroMaxHp,
+  getPlayerUnitStackDmg,
+  getPlayerUnitStackMaxHp,
+} from './metaProgression';
+import {
   AuraBounds,
   BattleActionTrace,
   BattleSide,
@@ -163,13 +170,17 @@ export function recalculatePiecesWithAuras(pieces: readonly BoardPiece[]): Board
 
     if (isBuffedAllyUnit && playerHero !== null && playerHero.heroId !== null) {
       const heroDef = HERO_DEFINITIONS[playerHero.heroId];
+      const auraBonus =
+        playerHero.playerAuraValue > 0
+          ? playerHero.playerAuraValue
+          : heroDef.auraBaseValue;
       const effectiveDmg =
         heroDef.auraType === 'ally_dmg_bonus'
-          ? Math.round(piece.baseDmg * (1 + heroDef.auraBaseValue))
+          ? Math.round(piece.baseDmg * (1 + auraBonus))
           : piece.baseDmg;
       const effectiveMaxHp =
         heroDef.auraType === 'ally_max_hp_bonus'
-          ? Math.round(piece.baseMaxHp * (1 + heroDef.auraBaseValue))
+          ? Math.round(piece.baseMaxHp * (1 + auraBonus))
           : piece.baseMaxHp;
       const effectiveCurrentHp =
         piece.baseCurrentHp <= 0
@@ -257,7 +268,10 @@ function applyHerbalistEndOfTurnHeal(pieces: readonly BoardPiece[]): {
     return { pieces: [...pieces], healLogEntry: null };
   }
 
-  const healRatio = HERO_DEFINITIONS.herbalist.auraBaseValue;
+  const healRatio =
+    playerHero.playerAuraValue > 0
+      ? playerHero.playerAuraValue
+      : HERO_DEFINITIONS.herbalist.auraBaseValue;
   const healedUnitsSummary: string[] = [];
 
   const updatedPieces = pieces.map((piece) => {
@@ -441,10 +455,11 @@ function createPlayerHeroPiece(
   heroId: HeroId,
   position: GridPosition,
   currentHpOverride?: number,
-  maxHpOverride?: number
+  maxHpOverride?: number,
+  tavernLevel = 0
 ): BoardPiece {
   const definition = HERO_DEFINITIONS[heroId];
-  const baseMaxHp = maxHpOverride ?? definition.baseHp;
+  const baseMaxHp = maxHpOverride ?? getHeroMaxHp(heroId, tavernLevel);
   const clampedCurrentHp =
     currentHpOverride !== undefined
       ? Math.max(1, Math.min(baseMaxHp, Math.round(currentHpOverride)))
@@ -470,6 +485,7 @@ function createPlayerHeroPiece(
     speed: definition.speed,
     range: definition.range,
     position,
+    playerAuraValue: getHeroAuraValue(heroId, tavernLevel),
     activeAuraHeroId: null,
     enemyAuraDmgBonus: 0,
     activeEnemyAuraDmgBonus: 0,
@@ -482,15 +498,23 @@ function createUnitStackPiece(
   count: number,
   position: GridPosition,
   currentHpOverride?: number,
-  maxHpOverride?: number
+  maxHpOverride?: number,
+  forgeLevel = 0
 ): BoardPiece {
   const definition = UNIT_DEFINITIONS[unitType];
-  const stackMaxHp = maxHpOverride ?? definition.baseHp * count;
+  const computedMaxHp =
+    side === 'player'
+      ? getPlayerUnitStackMaxHp(unitType, count, forgeLevel)
+      : definition.baseHp * count;
+  const stackMaxHp = maxHpOverride ?? computedMaxHp;
   const clampedCurrentHp =
     currentHpOverride !== undefined
       ? Math.max(1, Math.min(stackMaxHp, Math.round(currentHpOverride)))
       : stackMaxHp;
-  const stackDmg = definition.baseDmg * count;
+  const stackDmg =
+    side === 'player'
+      ? getPlayerUnitStackDmg(unitType, count, forgeLevel)
+      : definition.baseDmg * count;
   return {
     id: `${side}-unit-${unitType}`,
     side,
@@ -511,6 +535,7 @@ function createUnitStackPiece(
     speed: definition.speed,
     range: definition.range,
     position,
+    playerAuraValue: 0,
     activeAuraHeroId: null,
     enemyAuraDmgBonus: 0,
     activeEnemyAuraDmgBonus: 0,
@@ -545,6 +570,7 @@ function createEnemyPiecesFromEncounter(encounter: EnemyEncounterSpec): BoardPie
     speed: encounter.hero.speed,
     range: encounter.hero.range,
     position: { x: 3, y: 0 },
+    playerAuraValue: 0,
     activeAuraHeroId: null,
     enemyAuraDmgBonus: encounter.hero.auraDmgBonus,
     activeEnemyAuraDmgBonus: 0,
@@ -565,11 +591,15 @@ export interface RunEncounterBattleOptions {
   readonly encounter: EnemyEncounterSpec;
   readonly arenaNumber: number;
   readonly floorNumber: FloorNumber;
+  readonly tavernLevel?: number;
+  readonly forgeLevel?: number;
 }
 
 export function createRunEncounterBattleState(
   options: RunEncounterBattleOptions
 ): BattleState {
+  const tavernLevel = options.tavernLevel ?? 0;
+  const forgeLevel = options.forgeLevel ?? 0;
   const playerUnitPositions: readonly GridPosition[] = [
     { x: 2, y: 6 },
     { x: 4, y: 7 },
@@ -581,7 +611,8 @@ export function createRunEncounterBattleState(
     options.hero.heroId,
     { x: 3, y: 7 },
     options.hero.currentHp,
-    options.hero.maxHp
+    options.hero.maxHp,
+    tavernLevel
   );
 
   const livingStacks = options.army.filter(
@@ -597,7 +628,8 @@ export function createRunEncounterBattleState(
       stack.count,
       position,
       stack.currentHp,
-      stack.maxHp
+      stack.maxHp,
+      forgeLevel
     );
   });
 
@@ -614,6 +646,8 @@ export function createRunEncounterBattleState(
     result: null,
     encounterTitle: `Arena ${options.arenaNumber} · Piętro ${options.floorNumber} — ${options.encounter.label} (${options.encounter.hero.name})`,
     selectedHeroId: options.hero.heroId,
+    tavernLevel,
+    forgeLevel,
     activeSide: 'player',
     turnNumber: 1,
     initialRoster: initialPieces,
@@ -651,6 +685,8 @@ export function createStarterTestBattleState(heroId: HeroId = 'warlord'): Battle
     result: null,
     encounterTitle: `Starcie testowe — ${starterEnemyEncounter.label} (${starterEnemyEncounter.hero.name})`,
     selectedHeroId: heroId,
+    tavernLevel: 0,
+    forgeLevel: 0,
     activeSide: 'player',
     turnNumber: 1,
     initialRoster: initialPieces,
@@ -676,7 +712,13 @@ export function selectDeploymentHero(state: BattleState, heroId: HeroId): Battle
 
   const currentHero = getPlayerHeroPiece(state.pieces);
   const heroPosition = currentHero !== null ? currentHero.position : { x: 3, y: 7 };
-  const replacementHero = createPlayerHeroPiece(heroId, heroPosition);
+  const replacementHero = createPlayerHeroPiece(
+    heroId,
+    heroPosition,
+    undefined,
+    undefined,
+    state.tavernLevel
+  );
 
   const replacedPieces = state.pieces.map((piece) =>
     piece.side === 'player' && piece.kind === 'hero' ? replacementHero : piece
@@ -691,7 +733,7 @@ export function selectDeploymentHero(state: BattleState, heroId: HeroId): Battle
     initialRoster: recalculatedPieces,
     pieces: recalculatedPieces,
     selectedPieceId: wasHeroSelected ? replacementHero.id : state.selectedPieceId,
-    statusMessage: `Wybrano bohatera: ${heroDef.name} (${heroDef.code}) — ${heroDef.auraDescription}.`,
+    statusMessage: `Wybrano bohatera: ${heroDef.name} (${heroDef.code}) — ${formatHeroFullAuraDescription(heroId, state.tavernLevel)}.`,
   };
 }
 
@@ -1419,9 +1461,17 @@ export function reinforcePlayerArmyInBattle(state: BattleState): BattleState {
       const existing = updatedPieces[existingIndex];
       if (existing !== undefined) {
         const nextCount = existing.count + 1;
-        const nextBaseMaxHp = existing.baseMaxHp + definition.baseHp;
-        const nextBaseCurrentHp = existing.baseCurrentHp + definition.baseHp;
-        const nextBaseDmg = existing.baseDmg + definition.baseDmg;
+        const nextBaseMaxHp = getPlayerUnitStackMaxHp(
+          unitType,
+          nextCount,
+          state.forgeLevel
+        );
+        const addedBaseHp = Math.max(1, nextBaseMaxHp - existing.baseMaxHp);
+        const nextBaseCurrentHp = Math.min(
+          nextBaseMaxHp,
+          existing.baseCurrentHp + addedBaseHp
+        );
+        const nextBaseDmg = getPlayerUnitStackDmg(unitType, nextCount, state.forgeLevel);
         const upgradedPiece: BoardPiece = {
           ...existing,
           count: nextCount,
@@ -1448,7 +1498,15 @@ export function reinforcePlayerArmyInBattle(state: BattleState): BattleState {
       continue;
     }
 
-    const createdPiece = createUnitStackPiece('player', unitType, 1, freePosition);
+    const createdPiece = createUnitStackPiece(
+      'player',
+      unitType,
+      1,
+      freePosition,
+      undefined,
+      undefined,
+      state.forgeLevel
+    );
     updatedPieces = [...updatedPieces, createdPiece];
     const rosterExists = updatedInitialRoster.some((piece) => piece.id === createdPiece.id);
     updatedInitialRoster = rosterExists

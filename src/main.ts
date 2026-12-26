@@ -1,3 +1,4 @@
+import { assetManager } from './render/assets';
 import './styles.css';
 
 interface FormattedErrorDetails {
@@ -121,12 +122,18 @@ async function bootstrapApplication(): Promise<void> {
     throw new Error('Nie znaleziono głównego kontenera #app w index.html.');
   }
 
+  assetManager.preloadAll();
+
   if (window.gameApi !== undefined) {
     appRoot.dataset.platform = window.gameApi.platform;
   }
 
-  const { GameViewManager } = await import('./ui/viewManager');
-  new GameViewManager(appRoot);
+  const [{ loadSaveSlotsFile }, { GameViewManager }] = await Promise.all([
+    import('./ui/saveClient'),
+    import('./ui/viewManager'),
+  ]);
+  const initialSlotsFile = await loadSaveSlotsFile();
+  new GameViewManager(appRoot, initialSlotsFile);
 }
 
 void bootstrapApplication().catch((error: unknown) => {

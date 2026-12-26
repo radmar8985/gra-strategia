@@ -1,11 +1,9 @@
-import {
-  BARRACKS_BASE_REST_STOP_PURCHASE_LIMIT,
-  BARRACKS_PURCHASE_LIMIT_PER_LEVEL,
-  ECONOMY_CONSTANTS,
-  HOSPITAL_REST_STOP_HEAL_DISCOUNT_PER_LEVEL,
-  UNIT_DEFINITIONS,
-} from '../data';
+import { ECONOMY_CONSTANTS, UNIT_DEFINITIONS } from '../data';
 import { addUnitsFromSpawnerToArmy } from './floorMap';
+import {
+  getRestStopHealCost,
+  getRestStopPurchaseLimit,
+} from './metaProgression';
 import {
   FloorRunState,
   RestStopState,
@@ -20,16 +18,8 @@ export function createRestStopState(
   hospitalLevel = 0
 ): RestStopState {
   const nextFloorNumber: 2 | 3 = floorNumberCompleted === 1 ? 2 : 3;
-  const purchaseLimit =
-    BARRACKS_BASE_REST_STOP_PURCHASE_LIMIT +
-    Math.max(0, barracksLevel) * BARRACKS_PURCHASE_LIMIT_PER_LEVEL;
-  const discountRatio = Math.min(
-    0.9,
-    Math.max(0, hospitalLevel) * HOSPITAL_REST_STOP_HEAL_DISCOUNT_PER_LEVEL
-  );
-  const healCost = Math.floor(
-    ECONOMY_CONSTANTS.baseRestStopHealCost * (1 - discountRatio)
-  );
+  const purchaseLimit = getRestStopPurchaseLimit(barracksLevel);
+  const healCost = getRestStopHealCost(hospitalLevel);
 
   return {
     floorNumberCompleted,
@@ -37,6 +27,7 @@ export function createRestStopState(
     purchasesUsed: 0,
     purchaseLimit,
     healCost,
+    healedAtRestStop: false,
     statusMessage: `Miniboss Piętra ${floorNumberCompleted} pokonany! Przygotuj armię przed Piętrem ${nextFloorNumber} lub ewakuuj się ze 100% złota.`,
   };
 }
@@ -88,7 +79,18 @@ export function buyUnitAtRestStop(
     };
   }
 
-  const nextArmy = addUnitsFromSpawnerToArmy(floorState.army, unitType, 1);
+  const previousStack = floorState.army.find((stack) => stack.unitType === unitType);
+  const nextArmy = addUnitsFromSpawnerToArmy(
+    floorState.army,
+    unitType,
+    1,
+    floorState.buildingLevels.forge
+  );
+  const updatedStack = nextArmy.find((stack) => stack.unitType === unitType);
+  const addedHp =
+    updatedStack !== undefined
+      ? updatedStack.maxHp - (previousStack?.maxHp ?? 0)
+      : unitDef.baseHp;
   const nextBackpackGold = floorState.backpackGold - unitDef.restStopCost;
   const nextPurchasesUsed = restStop.purchasesUsed + 1;
   const nextRemaining = Math.max(0, restStop.purchaseLimit - nextPurchasesUsed);
@@ -102,7 +104,7 @@ export function buyUnitAtRestStop(
     restStop: {
       ...restStop,
       purchasesUsed: nextPurchasesUsed,
-      statusMessage: `Zwerbowano +1 ${unitDef.name} (+${unitDef.baseHp} HP) za ${unitDef.restStopCost} złota. Pozostały limit zakupów: ${nextRemaining}.`,
+      statusMessage: `Zwerbowano +1 ${unitDef.name} (+${addedHp} HP) za ${unitDef.restStopCost} złota. Pozostały limit zakupów: ${nextRemaining}.`,
     },
     succeeded: true,
   };
@@ -151,6 +153,7 @@ export function healPartyAtRestStop(
     },
     restStop: {
       ...restStop,
+      healedAtRestStop: true,
       statusMessage: `Uleczono całą armię i bohatera do pełnego HP za ${restStop.healCost} złota.`,
     },
     succeeded: true,
@@ -161,6 +164,7 @@ export interface BuildRunSummaryOptions {
   readonly outcome: RunOutcomeKind;
   readonly floorState: FloorRunState;
   readonly vaultGoldBefore: number;
+  readonly maxUnlockedArenaBefore: number;
   readonly finalBossRewardGold?: number | null;
   readonly defeatEncounterLabel?: string | null;
 }
@@ -172,6 +176,10 @@ export function buildRunSummary(options: BuildRunSummaryOptions): RunSummaryData
     const goldMultiplier = ECONOMY_CONSTANTS.victoryGoldMultiplier;
     const transferredGold = Math.round(baseBackpackGold * goldMultiplier);
     const bonusGold = transferredGold - baseBackpackGold;
+    const unlockedNextArenaNumber =
+      options.floorState.arenaNumber >= options.maxUnlockedArenaBefore
+        ? options.maxUnlockedArenaBefore + 1
+        : null;
 
     return {
       outcome: 'victory',
@@ -185,7 +193,7 @@ export function buildRunSummary(options: BuildRunSummaryOptions): RunSummaryData
       lostGold: 0,
       vaultGoldBefore: options.vaultGoldBefore,
       vaultGoldAfter: options.vaultGoldBefore + transferredGold,
-      unlockedNextArenaNumber: options.floorState.arenaNumber + 1,
+      unlockedNextArenaNumber,
       finalBossRewardGold: options.finalBossRewardGold ?? null,
       defeatEncounterLabel: null,
     };

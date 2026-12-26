@@ -1,9 +1,5 @@
-interface DesktopGameApi {
-  readonly platform: string;
-}
-
 interface Window {
-  readonly gameApi?: DesktopGameApi;
+  readonly gameApi?: import('./types').DesktopGameApi;
 }
 
 interface ImportMetaEnv {

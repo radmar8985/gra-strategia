@@ -4,12 +4,15 @@ export interface DevToolbarCallbacks {
   readonly onHealArmy: () => void;
   readonly onAddGold: () => void;
   readonly onAddUnits: () => void;
+  readonly onAddVaultGold: () => void;
+  readonly onUnlockNextArena: () => void;
 }
 
 export interface DevToolbarContext {
   readonly screenLabel: string;
   readonly canResolveBattle: boolean;
   readonly canModifyRunState: boolean;
+  readonly canModifyCastleState: boolean;
 }
 
 export class DevToolbarController {
@@ -20,6 +23,8 @@ export class DevToolbarController {
   private readonly healArmyButton: HTMLButtonElement;
   private readonly addGoldButton: HTMLButtonElement;
   private readonly addUnitsButton: HTMLButtonElement;
+  private readonly addVaultGoldButton: HTMLButtonElement;
+  private readonly unlockNextArenaButton: HTMLButtonElement;
   private visible = false;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
@@ -48,6 +53,8 @@ export class DevToolbarController {
       <span class="dev-toolbar-badge">DEV · F9</span>
       <span id="dev-toolbar-context" class="dev-toolbar-context"></span>
       <div class="dev-toolbar-actions">
+        <button id="dev-btn-vault-gold" type="button" class="dev-toolbar-btn dev-toolbar-btn-gold">+500 złota do Skarbca</button>
+        <button id="dev-btn-unlock-arena" type="button" class="dev-toolbar-btn dev-toolbar-btn-emerald">Odblokuj następną Arenę</button>
         <button id="dev-btn-win-battle" type="button" class="dev-toolbar-btn dev-toolbar-btn-emerald">Wygraj walkę</button>
         <button id="dev-btn-lose-battle" type="button" class="dev-toolbar-btn dev-toolbar-btn-ruby">Przegraj walkę</button>
         <button id="dev-btn-heal-army" type="button" class="dev-toolbar-btn">Ulecz armię</button>
@@ -64,6 +71,10 @@ export class DevToolbarController {
     this.healArmyButton = this.requireElement<HTMLButtonElement>('#dev-btn-heal-army');
     this.addGoldButton = this.requireElement<HTMLButtonElement>('#dev-btn-add-gold');
     this.addUnitsButton = this.requireElement<HTMLButtonElement>('#dev-btn-add-units');
+    this.addVaultGoldButton = this.requireElement<HTMLButtonElement>('#dev-btn-vault-gold');
+    this.unlockNextArenaButton = this.requireElement<HTMLButtonElement>(
+      '#dev-btn-unlock-arena'
+    );
 
     this.winBattleButton.addEventListener('click', () => {
       callbacks.onWinBattle();
@@ -80,6 +91,12 @@ export class DevToolbarController {
     this.addUnitsButton.addEventListener('click', () => {
       callbacks.onAddUnits();
     });
+    this.addVaultGoldButton.addEventListener('click', () => {
+      callbacks.onAddVaultGold();
+    });
+    this.unlockNextArenaButton.addEventListener('click', () => {
+      callbacks.onUnlockNextArena();
+    });
 
     window.addEventListener('keydown', this.handleKeyDown);
   }
@@ -91,6 +108,8 @@ export class DevToolbarController {
     this.healArmyButton.disabled = !context.canModifyRunState;
     this.addGoldButton.disabled = !context.canModifyRunState;
     this.addUnitsButton.disabled = !context.canModifyRunState;
+    this.addVaultGoldButton.disabled = !context.canModifyCastleState;
+    this.unlockNextArenaButton.disabled = !context.canModifyCastleState;
   }
 
   public destroy(): void {

@@ -1,5 +1,4 @@
 import {
-  BARRACKS_STARTING_ARMY_BY_LEVEL,
   FLOOR_MAP_HEIGHT,
   FLOOR_MAP_TEMPLATES,
   FLOOR_MAP_WIDTH,
@@ -10,7 +9,17 @@ import {
 import { getScaledFloorBalance } from './arenaScaling';
 import { getPlayerHeroPiece, isSamePosition } from './battle';
 import {
+  clampBuildingLevel,
+  createStartingArmyStacks,
+  DEFAULT_BUILDING_LEVELS,
+  getHeroMaxHp,
+  getHospitalPostBattleHealAmount,
+  getHospitalPostBattleHealPercent,
+  getPlayerUnitStackMaxHp,
+} from './metaProgression';
+import {
   BattleState,
+  BuildingLevels,
   EnemyEncounterSpec,
   FloorBalanceSpec,
   FloorMapTemplate,
@@ -18,6 +27,7 @@ import {
   FloorRunState,
   GridPosition,
   HeroId,
+  HospitalHealReport,
   MapTile,
   RunHeroState,
   RunUnitStack,
@@ -37,7 +47,13 @@ export interface CreateFloorRunOptions {
   readonly arenaNumber?: number;
   readonly floorNumber?: FloorNumber;
   readonly heroId?: HeroId;
+  readonly buildingLevels?: BuildingLevels;
   readonly randomSource?: () => number;
+}
+
+export interface BattleVictoryResolution {
+  readonly state: FloorRunState;
+  readonly hospitalReport: HospitalHealReport | null;
 }
 
 export interface MapStepOutcome {
@@ -61,27 +77,6 @@ function rollRandomSpawnerUnitType(randomSource: () => number): UnitType {
     Math.max(0, Math.floor(randomSource() * UNIT_TYPES_ORDER.length))
   );
   return UNIT_TYPES_ORDER[index] ?? 'dwarf';
-}
-
-function createStarterArmyFromBarracksLevelZero(): RunUnitStack[] {
-  const composition = BARRACKS_STARTING_ARMY_BY_LEVEL[0];
-  const stacks: RunUnitStack[] = [];
-
-  for (const unitType of UNIT_TYPES_ORDER) {
-    const count = composition[unitType];
-    if (count > 0) {
-      const definition = UNIT_DEFINITIONS[unitType];
-      const maxHp = definition.baseHp * count;
-      stacks.push({
-        unitType,
-        count,
-        currentHp: maxHp,
-        maxHp,
-      });
-    }
-  }
-
-  return stacks;
 }
 
 function sortArmyStacks(stacks: readonly RunUnitStack[]): RunUnitStack[] {
@@ -275,17 +270,25 @@ export function createFloorRunState(options: CreateFloorRunOptions = {}): FloorR
   const arenaNumber = Math.max(1, Math.floor(options.arenaNumber ?? 1));
   const floorNumber = options.floorNumber ?? 1;
   const heroId = options.heroId ?? 'warlord';
+  const rawBuildings = options.buildingLevels ?? DEFAULT_BUILDING_LEVELS;
+  const buildingLevels: BuildingLevels = {
+    barracks: clampBuildingLevel(rawBuildings.barracks),
+    tavern: clampBuildingLevel(rawBuildings.tavern),
+    forge: clampBuildingLevel(rawBuildings.forge),
+    hospital: clampBuildingLevel(rawBuildings.hospital),
+  };
   const randomSource = options.randomSource ?? Math.random;
 
   const template = FLOOR_MAP_TEMPLATES[floorNumber - 1];
   const floorBalance = getScaledFloorBalance(floorNumber, arenaNumber);
   const parsed = parseFloorMapTemplate(template, floorBalance, randomSource);
   const heroDefinition = HERO_DEFINITIONS[heroId];
+  const heroMaxHp = getHeroMaxHp(heroId, buildingLevels.tavern);
 
   const hero: RunHeroState = {
     heroId,
-    currentHp: heroDefinition.baseHp,
-    maxHp: heroDefinition.baseHp,
+    currentHp: heroMaxHp,
+    maxHp: heroMaxHp,
   };
 
   return {
@@ -298,7 +301,8 @@ export function createFloorRunState(options: CreateFloorRunOptions = {}): FloorR
     startPosition: parsed.startPosition,
     heroPosition: parsed.startPosition,
     hero,
-    army: createStarterArmyFromBarracksLevelZero(),
+    army: createStartingArmyStacks(buildingLevels.barracks, buildingLevels.forge),
+    buildingLevels,
     backpackGold: 0,
     eventLog: [
       `Arena ${arenaNumber} — Piętro ${floorNumber}: ${heroDefinition.name} rozpoczyna wyprawę.`,
@@ -330,6 +334,7 @@ export function createNextFloorRunState(
     heroPosition: parsed.startPosition,
     hero: { ...previousFloorState.hero },
     army: previousFloorState.army.map((stack) => ({ ...stack })),
+    buildingLevels: { ...previousFloorState.buildingLevels },
     backpackGold: previousFloorState.backpackGold,
     eventLog: [
       `Arena ${previousFloorState.arenaNumber} — Piętro ${nextFloorNumber}: ${heroDefinition.name} wkracza na poziom „${template.name}”.`,
@@ -420,31 +425,35 @@ export function findFloorMapPathBfs(
 export function addUnitsFromSpawnerToArmy(
   currentArmy: readonly RunUnitStack[],
   unitType: UnitType,
-  addedCount: number
+  addedCount: number,
+  forgeLevel = 0
 ): RunUnitStack[] {
-  const unitDefinition = UNIT_DEFINITIONS[unitType];
-  const addedBaseHp = unitDefinition.baseHp * addedCount;
   const existingStack = currentArmy.find((stack) => stack.unitType === unitType);
 
   if (existingStack !== undefined) {
+    const nextCount = existingStack.count + addedCount;
+    const nextMaxHp = getPlayerUnitStackMaxHp(unitType, nextCount, forgeLevel);
+    const addedMaxHp = Math.max(1, nextMaxHp - existingStack.maxHp);
+    const nextCurrentHp = Math.min(nextMaxHp, existingStack.currentHp + addedMaxHp);
     const updatedStacks = currentArmy.map((stack) =>
       stack.unitType !== unitType
         ? stack
         : {
             unitType,
-            count: stack.count + addedCount,
-            currentHp: stack.currentHp + addedBaseHp,
-            maxHp: stack.maxHp + addedBaseHp,
+            count: nextCount,
+            currentHp: nextCurrentHp,
+            maxHp: nextMaxHp,
           }
     );
     return sortArmyStacks(updatedStacks);
   }
 
+  const initialMaxHp = getPlayerUnitStackMaxHp(unitType, addedCount, forgeLevel);
   const nextStack: RunUnitStack = {
     unitType,
     count: addedCount,
-    currentHp: addedBaseHp,
-    maxHp: addedBaseHp,
+    currentHp: initialMaxHp,
+    maxHp: initialMaxHp,
   };
 
   return sortArmyStacks([...currentArmy, nextStack]);
@@ -485,8 +494,22 @@ export function advanceHeroStepOnMap(
   if (tile.kind === 'spawner' && tile.spawnerUnitType !== null) {
     const addedCount = tile.spawnerCount ?? 1;
     const unitDefinition = UNIT_DEFINITIONS[tile.spawnerUnitType];
-    const addedHp = unitDefinition.baseHp * addedCount;
-    const nextArmy = addUnitsFromSpawnerToArmy(state.army, tile.spawnerUnitType, addedCount);
+    const previousStack = state.army.find(
+      (stack) => stack.unitType === tile.spawnerUnitType
+    );
+    const nextArmy = addUnitsFromSpawnerToArmy(
+      state.army,
+      tile.spawnerUnitType,
+      addedCount,
+      state.buildingLevels.forge
+    );
+    const updatedStack = nextArmy.find(
+      (stack) => stack.unitType === tile.spawnerUnitType
+    );
+    const addedHp =
+      updatedStack !== undefined
+        ? updatedStack.maxHp - (previousStack?.maxHp ?? 0)
+        : unitDefinition.baseHp * addedCount;
     const nextTiles = replaceMapTileAt(
       state.tiles,
       stepPosition,
@@ -536,10 +559,10 @@ export function applyBattleVictoryToFloorRun(
   state: FloorRunState,
   finalBattleState: BattleState,
   encounter: EnemyEncounterSpec
-): FloorRunState {
+): BattleVictoryResolution {
   const playerHeroPiece = getPlayerHeroPiece(finalBattleState.pieces);
   const heroBaseMaxHp = state.hero.maxHp;
-  const nextHeroCurrentHp =
+  const heroHpAfterBattle =
     playerHeroPiece !== null
       ? Math.max(1, Math.min(heroBaseMaxHp, Math.round(playerHeroPiece.baseCurrentHp)))
       : 1;
@@ -553,11 +576,17 @@ export function applyBattleVictoryToFloorRun(
       piece.baseCurrentHp > 0
   );
 
-  const nextArmy: RunUnitStack[] = sortArmyStacks(
+  const forgeLevel = state.buildingLevels.forge;
+  const hospitalLevel = state.buildingLevels.hospital;
+
+  const armyAfterBattle: RunUnitStack[] = sortArmyStacks(
     survivingUnitPieces.map((piece) => {
       const unitType = piece.unitType ?? 'dwarf';
-      const definition = UNIT_DEFINITIONS[unitType];
-      const baseMaxHpWithoutAura = definition.baseHp * piece.count;
+      const baseMaxHpWithoutAura = getPlayerUnitStackMaxHp(
+        unitType,
+        piece.count,
+        forgeLevel
+      );
       const clampedCurrentHpWithoutAura = Math.max(
         1,
         Math.min(baseMaxHpWithoutAura, Math.round(piece.baseCurrentHp))
@@ -572,6 +601,11 @@ export function applyBattleVictoryToFloorRun(
     })
   );
 
+  let nextHeroCurrentHp = heroHpAfterBattle;
+  let nextArmy: RunUnitStack[] = armyAfterBattle;
+  let hospitalReport: HospitalHealReport | null = null;
+  const logAdditions: string[] = [];
+
   const encounterPosition = state.activeEncounterPosition ?? state.heroPosition;
   const nextTiles = replaceMapTileAt(
     state.tiles,
@@ -584,25 +618,82 @@ export function applyBattleVictoryToFloorRun(
   const victoryLogEntry = encounter.isBoss
     ? `Zwycięstwo! ${encounter.label} pokonany (+${encounter.goldReward} złota). Piętro ukończone!`
     : `Pokonano ${encounter.label}: +${encounter.goldReward} złota (w plecaku: ${nextBackpackGold}).`;
+  logAdditions.push(victoryLogEntry);
+
+  if (hospitalLevel > 0) {
+    const healDetails: string[] = [];
+    let totalRestoredHp = 0;
+
+    const heroHealPotential = getHospitalPostBattleHealAmount(
+      heroBaseMaxHp,
+      hospitalLevel
+    );
+    const healedHeroHp = Math.min(heroBaseMaxHp, heroHpAfterBattle + heroHealPotential);
+    const actualHeroHealed = healedHeroHp - heroHpAfterBattle;
+    nextHeroCurrentHp = healedHeroHp;
+
+    if (actualHeroHealed > 0) {
+      totalRestoredHp += actualHeroHealed;
+      const heroName = HERO_DEFINITIONS[state.hero.heroId].name;
+      healDetails.push(`${heroName} +${actualHeroHealed} HP`);
+    }
+
+    nextArmy = armyAfterBattle.map((stack) => {
+      const stackHealPotential = getHospitalPostBattleHealAmount(
+        stack.maxHp,
+        hospitalLevel
+      );
+      const healedStackHp = Math.min(stack.maxHp, stack.currentHp + stackHealPotential);
+      const actualStackHealed = healedStackHp - stack.currentHp;
+
+      if (actualStackHealed > 0) {
+        totalRestoredHp += actualStackHealed;
+        const unitName = UNIT_DEFINITIONS[stack.unitType].name;
+        healDetails.push(`${unitName} x${stack.count} +${actualStackHealed} HP`);
+      }
+
+      return {
+        ...stack,
+        currentHp: healedStackHp,
+      };
+    });
+
+    const healRatioPercent = getHospitalPostBattleHealPercent(hospitalLevel);
+    hospitalReport = {
+      hospitalLevel,
+      healRatioPercent,
+      totalRestoredHp,
+      details: healDetails,
+    };
+
+    if (totalRestoredHp > 0) {
+      logAdditions.push(
+        `Szpital (poz. ${hospitalLevel}): uleczono +${totalRestoredHp} HP (${healDetails.join(', ')}).`
+      );
+    }
+  }
 
   const nextStatusMessage = encounter.isBoss
     ? `Piętro ${state.floorNumber} oczyszczone! Pokonano ${encounter.label} (+${encounter.goldReward} złota).`
     : `Zwycięstwo nad ${encounter.label}! Zdobyto +${encounter.goldReward} złota.`;
 
   return {
-    ...state,
-    tiles: nextTiles,
-    heroPosition: encounterPosition,
-    hero: {
-      ...state.hero,
-      currentHp: nextHeroCurrentHp,
+    state: {
+      ...state,
+      tiles: nextTiles,
+      heroPosition: encounterPosition,
+      hero: {
+        ...state.hero,
+        currentHp: nextHeroCurrentHp,
+      },
+      army: nextArmy,
+      backpackGold: nextBackpackGold,
+      eventLog: appendMapEventLog(state.eventLog, logAdditions),
+      statusMessage: nextStatusMessage,
+      activeEncounterPosition: null,
+      floorCleared: isFloorNowCleared,
     },
-    army: nextArmy,
-    backpackGold: nextBackpackGold,
-    eventLog: appendMapEventLog(state.eventLog, [victoryLogEntry]),
-    statusMessage: nextStatusMessage,
-    activeEncounterPosition: null,
-    floorCleared: isFloorNowCleared,
+    hospitalReport,
   };
 }
 
@@ -640,7 +731,12 @@ export function addGoldToFloorRun(state: FloorRunState, amount: number): FloorRu
 export function addOneOfEachUnitToFloorRun(state: FloorRunState): FloorRunState {
   let nextArmy: RunUnitStack[] = [...state.army];
   for (const unitType of UNIT_TYPES_ORDER) {
-    nextArmy = addUnitsFromSpawnerToArmy(nextArmy, unitType, 1);
+    nextArmy = addUnitsFromSpawnerToArmy(
+      nextArmy,
+      unitType,
+      1,
+      state.buildingLevels.forge
+    );
   }
   const logEntry = '[DEV] Dodano +1 Krasnolud, +1 Elf i +1 Asasyn do armii gracza.';
 

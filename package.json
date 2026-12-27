@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Turowa gra strategiczna roguelite 2D",
+  "author": "Bohaterzy Mrocznej Krainy",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "tsc -p tsconfig.electron.json && concurrently -k \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
@@ -10,13 +11,43 @@
     "typecheck": "tsc --noEmit",
     "sim-balance": "tsc --noEmit && node -e \"import('vite').then(({ runnerImport }) => runnerImport('./scripts/simBalance.ts')).catch((err) => { console.error(err); process.exit(1); })\"",
     "smoke": "npm run build && cross-env ELECTRON_ENABLE_LOGGING=1 electron . --smoke-test",
-    "verify": "tsc --noEmit && npm run build && npm run smoke"
+    "verify": "tsc --noEmit && npm run build && npm run smoke",
+    "dist:dir": "npm run build && electron-builder --win --dir",
+    "dist": "npm run build && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win"
+  },
+  "build": {
+    "appId": "pl.bohaterzymrocznejkrainy.game",
+    "productName": "Bohaterzy Mrocznej Krainy",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "concurrently": "^10.1.0",
     "cross-env": "^10.1.0",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.3",
     "wait-on": "^9.5.1"

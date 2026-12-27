@@ -52,6 +52,6 @@ Realizuj etapy wyłącznie w podanej kolejności. Każdy etap musi kończyć si�
 - [x] Połączenie budynku i jego etykiety w Zamku w jeden wspólny kontener interaktywny z jednoczesnym stanem `:hover` oraz poprawa rozmieszczenia wszystkich 4 etykiet na panoramie Zamku bez nachodzenia na sąsiednie budynki (`src/ui/castleScreen.ts`, `src/styles.css`).
 
 ## Etap 6: Budowanie instalatora Windows `.exe` i przygotowanie pod GitHub
-- [ ] Konfiguracja `electron-builder` w `package.json` dla targetu Windows (`nsis` — instalator z wyborem folderu oraz `portable` — pojedynczy plik `.exe`) ze skryptem `npm run dist:win`.
-- [ ] Weryfikacja poprawnego ładowania zasobów w zbudowanej wersji produkcyjnej (brak błędów ścieżek względnych i zapisu `save.json`).
-- [ ] Wygenerowanie krótkiego pliku `README.md` z opisem gry, instrukcją uruchomienia (`npm install`, `npm run dev`) oraz budowania instalatora (`npm run dist:win`) gotowego pod publikację na GitHubie.
+- [x] Konfiguracja `electron-builder` w `package.json` dla targetu Windows (`nsis` — instalator z wyborem folderu oraz `portable` — pojedynczy plik `.exe`) ze skryptem `npm run dist:win`.
+- [x] Weryfikacja poprawnego ładowania zasobów w zbudowanej wersji produkcyjnej (brak błędów ścieżek względnych i zapisu `save.json`).
+- [x] Wygenerowanie krótkiego pliku `README.md` z opisem gry, instrukcją uruchomienia (`npm install`, `npm run dev`) oraz budowania instalatora (`npm run dist:win`) gotowego pod publikację na GitHubie.

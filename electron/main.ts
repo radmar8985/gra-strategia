@@ -1022,13 +1022,34 @@ function buildBrowserWindow(smokeMode: boolean): BrowserWindow {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: !app.isPackaged,
       backgroundThrottling: !smokeMode,
     },
   });
 
   mainWindow.setMenuBarVisibility(false);
 
-  if (!app.isPackaged && !smokeMode) {
+  if (app.isPackaged) {
+    mainWindow.webContents.on('devtools-opened', () => {
+      mainWindow.webContents.closeDevTools();
+    });
+
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') {
+        return;
+      }
+
+      const lowerKey = input.key.toLowerCase();
+      const isF12 = input.key === 'F12';
+      const isF9 = input.key === 'F9';
+      const isCtrlShiftDevTools =
+        input.control && input.shift && (lowerKey === 'i' || lowerKey === 'j');
+
+      if (isF12 || isF9 || isCtrlShiftDevTools) {
+        event.preventDefault();
+      }
+    });
+  } else if (!smokeMode) {
     mainWindow.webContents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || input.isAutoRepeat) {
         return;

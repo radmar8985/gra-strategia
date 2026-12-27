@@ -193,6 +193,7 @@ export interface FloorRunState {
   readonly statusMessage: string;
   readonly activeEncounterPosition: GridPosition | null;
   readonly floorCleared: boolean;
+  readonly restStopPurchasesMade: number;
 }
 
 export interface HospitalHealReport {

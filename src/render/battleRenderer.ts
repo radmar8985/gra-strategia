@@ -47,6 +47,7 @@ export class BattleCanvasRenderer {
   private readonly unsubscribeAssets: () => void;
   private currentState: BattleState | null = null;
   private hoveredTile: GridPosition | null = null;
+  private inspectedPieceId: string | null = null;
   private rafId: number | null = null;
   private destroyed = false;
   private lastBackingWidth = 0;
@@ -161,9 +162,14 @@ export class BattleCanvasRenderer {
     return { x, y };
   }
 
-  public render(state: BattleState, hoveredTile: GridPosition | null): void {
+  public render(
+    state: BattleState,
+    hoveredTile: GridPosition | null,
+    inspectedPieceId: string | null = null
+  ): void {
     this.currentState = state;
     this.hoveredTile = hoveredTile;
+    this.inspectedPieceId = inspectedPieceId;
     this.drawFrame(performance.now());
   }
 
@@ -242,12 +248,14 @@ export class BattleCanvasRenderer {
 
     for (const entry of evaluatedPieces) {
       const isSelected = state.selectedPieceId === entry.piece.id;
+      const isInspected = this.inspectedPieceId === entry.piece.id;
       const isBlocked = isPieceBlockedByAntiSpam(state, entry.piece);
       const isAttackTarget = attackTargets.some((target) => target.id === entry.piece.id);
       this.drawPiece(
         entry.piece,
         entry.anim,
         isSelected,
+        isInspected,
         isBlocked,
         isAttackTarget,
         timeSec
@@ -501,9 +509,18 @@ export class BattleCanvasRenderer {
         );
         const isSelectedTile =
           pieceOnTile !== undefined && pieceOnTile.id === state.selectedPieceId;
+        const isInspectedTile =
+          pieceOnTile !== undefined && pieceOnTile.id === this.inspectedPieceId;
 
         if (isSelectedTile) {
           ctx.fillStyle = 'rgba(228, 174, 68, 0.25)';
+          ctx.fillRect(tileX, tileY, TILE_SIZE, TILE_SIZE);
+        } else if (isInspectedTile && pieceOnTile !== undefined) {
+          const inspectAlpha = 0.14 + pulse * 0.08;
+          ctx.fillStyle =
+            pieceOnTile.side === 'player'
+              ? `rgba(244, 212, 126, ${inspectAlpha.toFixed(3)})`
+              : `rgba(255, 162, 128, ${inspectAlpha.toFixed(3)})`;
           ctx.fillRect(tileX, tileY, TILE_SIZE, TILE_SIZE);
         }
 
@@ -560,6 +577,13 @@ export class BattleCanvasRenderer {
         if (isSelectedTile) {
           ctx.strokeStyle = '#ffd970';
           ctx.lineWidth = 2.8;
+          ctx.strokeRect(tileX + 2, tileY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        } else if (isInspectedTile && pieceOnTile !== undefined) {
+          ctx.strokeStyle =
+            pieceOnTile.side === 'player'
+              ? `rgba(255, 228, 150, ${(0.72 + pulse * 0.2).toFixed(3)})`
+              : `rgba(255, 182, 148, ${(0.72 + pulse * 0.2).toFixed(3)})`;
+          ctx.lineWidth = 2.2;
           ctx.strokeRect(tileX + 2, tileY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
         }
 
@@ -769,6 +793,7 @@ export class BattleCanvasRenderer {
     piece: BoardPiece,
     anim: EvaluatedPieceAnimationState,
     isSelected: boolean,
+    isInspected: boolean,
     isBlocked: boolean,
     isAttackTarget: boolean,
     timeSec: number
@@ -796,7 +821,7 @@ export class BattleCanvasRenderer {
       tileY + TILE_SIZE - 14,
       (piece.kind === 'hero' ? 20 : 17.5) * pose.shadowScale,
       piece.side,
-      isSelected,
+      isSelected || isInspected,
       isAttackTarget
     );
 

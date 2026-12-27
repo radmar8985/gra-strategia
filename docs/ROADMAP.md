@@ -45,6 +45,12 @@ Realizuj etapy wyłącznie w podanej kolejności. Każdy etap musi kończyć si�
 - [x] Pętla `requestAnimationFrame` dla mapy piętra 12x8: teksturowany teren, graficzne góry, złoto, spawnery z emblematem jednostki, obozy wrogów, wrota bossa z poświatą, animowana ścieżka BFS oraz płynny marsz modelu bohatera z podskokiem.
 - [x] Klimatyczny interfejs dark fantasy mieszczący się w `1280x720` bez przewijania: Menu startowe z ilustracją tła, interaktywna panorama Zamku z 4 warstwami rozbudowywanych budynków (poziom 0 jako sylwetka/plac, poziomy 1–5 z odznaką, blaskiem i podświetleniem karty po kliknięciu), Przystanek z tłem obozu oraz wspólny komponent portretów jednostek i bohaterów.
 
+## Etap 5.9: Symulator balansu AI, korekta trudności i dopracowanie interakcji UI
+- [x] Bezgłowy symulator balansu AI (`scripts/simBalance.ts` + skrypt `npm run sim-balance`) rozgrywający po 100 pełnych wypraw dla 4 scenariuszy testowych z użyciem symetrycznego Utility AI i wypisujący tabelę statystyk w konsoli.
+- [x] Korekta balansu i ekonomii w `docs/BALANCE.md`, `src/data/`, `src/core/` i UI: spawnery `+1` na wszystkich piętrach, skalowanie cen zakupów i leczenia w Przystanku, niższa podaż złota i premia wygranej `x1.5`, wzmocnienie wrogów na Piętrach 2–3 (zweryfikowane docelowymi przedziałami Win Rate w `npm run sim-balance`).
+- [x] Podgląd pełnych statystyk w sekcji „Wybrana figura” oraz subtelne podświetlenie pola na planszy 8x8 po najechaniu kursorem na karty żywych jednostek i bohaterów w listach armii HUD walki (`src/ui/battleHud.ts`, `src/render/battleRenderer.ts`).
+- [x] Połączenie budynku i jego etykiety w Zamku w jeden wspólny kontener interaktywny z jednoczesnym stanem `:hover` oraz poprawa rozmieszczenia wszystkich 4 etykiet na panoramie Zamku bez nachodzenia na sąsiednie budynki (`src/ui/castleScreen.ts`, `src/styles.css`).
+
 ## Etap 6: Budowanie instalatora Windows `.exe` i przygotowanie pod GitHub
 - [ ] Konfiguracja `electron-builder` w `package.json` dla targetu Windows (`nsis` — instalator z wyborem folderu oraz `portable` — pojedynczy plik `.exe`) ze skryptem `npm run dist:win`.
 - [ ] Weryfikacja poprawnego ładowania zasobów w zbudowanej wersji produkcyjnej (brak błędów ścieżek względnych i zapisu `save.json`).

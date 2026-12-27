@@ -105,6 +105,7 @@ export interface SavedFloorMapState {
   readonly statusMessage: string;
   readonly activeEncounterPosition: SavedGridPosition | null;
   readonly floorCleared: boolean;
+  readonly restStopPurchasesMade?: number;
 }
 
 export interface SavedIntermissionData {

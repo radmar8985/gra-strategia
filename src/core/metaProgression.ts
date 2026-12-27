@@ -325,11 +325,30 @@ export function getHospitalHealDiscountPercent(hospitalLevel: number): number {
   return Math.round(HOSPITAL_REST_STOP_HEAL_DISCOUNT_PER_LEVEL * clamped * 100);
 }
 
-export function getRestStopHealCost(hospitalLevel: number): number {
+export function getTotalArmyUnitCount(army: readonly RunUnitStack[]): number {
+  let total = 0;
+  for (const stack of army) {
+    if (stack.count > 0 && stack.currentHp > 0) {
+      total += stack.count;
+    }
+  }
+  return total;
+}
+
+export function getRestStopHealCost(
+  hospitalLevel: number,
+  floorNumberCompleted: 1 | 2 = 1,
+  totalArmyUnits = 0
+): number {
   const clamped = clampBuildingLevel(hospitalLevel);
+  const floorStep = Math.max(0, floorNumberCompleted - 1);
+  const safeArmyCount = Math.max(0, Math.floor(totalArmyUnits));
+  const rawCost =
+    ECONOMY_CONSTANTS.baseRestStopHealCost +
+    ECONOMY_CONSTANTS.restStopHealPerFloorStepCost * floorStep +
+    ECONOMY_CONSTANTS.restStopHealPerArmyUnitCost * safeArmyCount;
   return Math.floor(
-    ECONOMY_CONSTANTS.baseRestStopHealCost *
-      (1 - HOSPITAL_REST_STOP_HEAL_DISCOUNT_PER_LEVEL * clamped)
+    rawCost * (1 - HOSPITAL_REST_STOP_HEAL_DISCOUNT_PER_LEVEL * clamped)
   );
 }
 

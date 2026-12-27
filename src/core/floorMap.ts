@@ -310,6 +310,7 @@ export function createFloorRunState(options: CreateFloorRunOptions = {}): FloorR
     statusMessage: 'Kliknij osiągalne pole na mapie, aby wyruszyć bohaterem.',
     activeEncounterPosition: null,
     floorCleared: false,
+    restStopPurchasesMade: 0,
   };
 }
 
@@ -342,6 +343,7 @@ export function createNextFloorRunState(
     statusMessage: `Wkraczasz na Piętro ${nextFloorNumber} (${template.name}). Kliknij osiągalne pole, aby ruszyć.`,
     activeEncounterPosition: null,
     floorCleared: false,
+    restStopPurchasesMade: previousFloorState.restStopPurchasesMade,
   };
 }
 

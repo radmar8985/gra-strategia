@@ -153,6 +153,7 @@ export function serializeActiveRun(
     statusMessage: floorState.statusMessage,
     activeEncounterPosition: null,
     floorCleared: floorState.floorCleared,
+    restStopPurchasesMade: floorState.restStopPurchasesMade,
   };
 
   const effectiveView: ActiveRunViewKind =
@@ -233,6 +234,12 @@ export function deserializeActiveRun(saved: SavedActiveRunData): {
     statusMessage: saved.floorMap.statusMessage,
     activeEncounterPosition: null,
     floorCleared: saved.floorMap.floorCleared,
+    restStopPurchasesMade:
+      typeof saved.floorMap.restStopPurchasesMade === 'number' &&
+      Number.isInteger(saved.floorMap.restStopPurchasesMade) &&
+      saved.floorMap.restStopPurchasesMade >= 0
+        ? saved.floorMap.restStopPurchasesMade
+        : 0,
   };
 
   if (saved.view === 'intermission' && saved.intermission !== null) {
@@ -605,6 +612,13 @@ function validateFloorMapState(candidate: unknown): FloorRunState | null {
     .filter((entry): entry is string => typeof entry === 'string')
     .slice(-5);
 
+  const restStopPurchasesMade =
+    typeof candidate.restStopPurchasesMade === 'number' &&
+    Number.isInteger(candidate.restStopPurchasesMade) &&
+    candidate.restStopPurchasesMade >= 0
+      ? candidate.restStopPurchasesMade
+      : 0;
+
   return {
     arenaNumber: Math.max(1, Math.floor(candidate.arenaNumber)),
     floorNumber: candidate.floorNumber,
@@ -622,6 +636,7 @@ function validateFloorMapState(candidate: unknown): FloorRunState | null {
     statusMessage: candidate.statusMessage,
     activeEncounterPosition: null,
     floorCleared: candidate.floorCleared,
+    restStopPurchasesMade,
   };
 }
 

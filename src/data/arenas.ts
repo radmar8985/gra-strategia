@@ -7,7 +7,7 @@ export interface ArenaScalingConstants {
 }
 
 export const ARENA_SCALING_CONSTANTS: ArenaScalingConstants = {
-  enemyHeroStatMultiplierPerArenaStep: 0.35,
+  enemyHeroStatMultiplierPerArenaStep: 1.0,
   enemyStackCountBonusPerArenaStep: 1,
   goldRewardMultiplierPerArenaStep: 0.5,
 };
@@ -16,7 +16,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
   {
     floorNumber: 1,
     goldPileCount: 2,
-    goldPerPile: 25,
+    goldPerPile: 16,
     spawnerCount: 2,
     unitsPerSpawner: 1,
     regularEnemies: [
@@ -28,14 +28,14 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         hero: {
           name: 'Władca',
           code: 'B',
-          hp: 50,
+          hp: 48,
           dmg: 5,
           speed: 2,
           range: 1,
           auraDmgBonus: 0,
         },
         units: [{ unitType: 'dwarf', count: 1 }],
-        goldReward: 45,
+        goldReward: 22,
       },
       {
         id: 'enemy_1b',
@@ -45,7 +45,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         hero: {
           name: 'Władca',
           code: 'B',
-          hp: 55,
+          hp: 54,
           dmg: 6,
           speed: 2,
           range: 1,
@@ -55,7 +55,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
           { unitType: 'elf', count: 1 },
           { unitType: 'dwarf', count: 1 },
         ],
-        goldReward: 50,
+        goldReward: 26,
       },
     ],
     boss: {
@@ -76,15 +76,15 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         { unitType: 'dwarf', count: 2 },
         { unitType: 'elf', count: 1 },
       ],
-      goldReward: 90,
+      goldReward: 46,
     },
   },
   {
     floorNumber: 2,
     goldPileCount: 2,
-    goldPerPile: 40,
+    goldPerPile: 18,
     spawnerCount: 2,
-    unitsPerSpawner: 2,
+    unitsPerSpawner: 1,
     regularEnemies: [
       {
         id: 'enemy_2a',
@@ -104,7 +104,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
           { unitType: 'dwarf', count: 2 },
           { unitType: 'assassin', count: 1 },
         ],
-        goldReward: 65,
+        goldReward: 28,
       },
       {
         id: 'enemy_2b',
@@ -124,7 +124,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
           { unitType: 'elf', count: 2 },
           { unitType: 'dwarf', count: 1 },
         ],
-        goldReward: 70,
+        goldReward: 32,
       },
     ],
     boss: {
@@ -135,8 +135,8 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
       hero: {
         name: 'Generał',
         code: 'B',
-        hp: 115,
-        dmg: 10,
+        hp: 120,
+        dmg: 11,
         speed: 2,
         range: 1,
         auraDmgBonus: 0,
@@ -146,15 +146,15 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         { unitType: 'elf', count: 2 },
         { unitType: 'assassin', count: 1 },
       ],
-      goldReward: 130,
+      goldReward: 54,
     },
   },
   {
     floorNumber: 3,
     goldPileCount: 2,
-    goldPerPile: 60,
+    goldPerPile: 20,
     spawnerCount: 2,
-    unitsPerSpawner: 2,
+    unitsPerSpawner: 1,
     regularEnemies: [
       {
         id: 'enemy_3a',
@@ -164,7 +164,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         hero: {
           name: 'Władca',
           code: 'B',
-          hp: 90,
+          hp: 94,
           dmg: 9,
           speed: 2,
           range: 1,
@@ -172,10 +172,10 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         },
         units: [
           { unitType: 'dwarf', count: 2 },
-          { unitType: 'elf', count: 2 },
+          { unitType: 'elf', count: 1 },
           { unitType: 'assassin', count: 1 },
         ],
-        goldReward: 90,
+        goldReward: 30,
       },
       {
         id: 'enemy_3b',
@@ -185,7 +185,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
         hero: {
           name: 'Władca',
           code: 'B',
-          hp: 95,
+          hp: 98,
           dmg: 10,
           speed: 2,
           range: 1,
@@ -195,7 +195,7 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
           { unitType: 'dwarf', count: 2 },
           { unitType: 'assassin', count: 2 },
         ],
-        goldReward: 95,
+        goldReward: 32,
       },
     ],
     boss: {
@@ -206,18 +206,18 @@ export const ARENA_1_FLOORS: readonly [FloorBalanceSpec, FloorBalanceSpec, Floor
       hero: {
         name: 'Arcywróg',
         code: 'B',
-        hp: 160,
-        dmg: 13,
+        hp: 195,
+        dmg: 15,
         speed: 2,
         range: 2,
-        auraDmgBonus: 0.1,
+        auraDmgBonus: 0.15,
       },
       units: [
         { unitType: 'dwarf', count: 3 },
         { unitType: 'elf', count: 2 },
         { unitType: 'assassin', count: 2 },
       ],
-      goldReward: 200,
+      goldReward: 64,
     },
   },
 ];

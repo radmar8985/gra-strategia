@@ -70,7 +70,7 @@ export class RunSummaryScreenController {
         : '💀 Porażka w boju';
 
     const leadText = isVictory
-      ? `${heroDef.name} pokonał Arcywroga na Piętrze 3! Całe Złoto w plecaku zostało pomnożone przez x2.0 i zapisane w Skarbcu Zamku.`
+      ? `${heroDef.name} pokonał Arcywroga na Piętrze 3! Całe Złoto w plecaku zostało pomnożone przez x${this.summary.goldMultiplier.toFixed(1)} i zapisane w Skarbcu Zamku.`
       : isEvacuation
         ? `${heroDef.name} bezpiecznie wycofał armię po Piętrze ${this.summary.reachedFloor}. 100% Złota w plecaku trafiło do Skarbca Zamku.`
         : `${heroDef.name} poległ na Piętrze ${this.summary.reachedFloor}${this.summary.defeatEncounterLabel !== null ? ` (${this.summary.defeatEncounterLabel})` : ''}. Zgodnie z zasadami 30% Złota w plecaku zostało uratowane do Skarbca, a 70% przepadło.`;

@@ -1178,6 +1178,73 @@ export function skipPlayerPostMoveAttack(state: BattleState): BattleState {
   return finalizePlayerTurn(state, state.pieces, selectedPiece.id, actionTrace, moveLog);
 }
 
+export function applyPlayerTurnAction(
+  state: BattleState,
+  pieceId: string,
+  targetPosition: GridPosition,
+  attackTargetId: string | null
+): BattleState {
+  if (state.phase !== 'combat' || state.activeSide !== 'player') {
+    return state;
+  }
+
+  const actingPiece = getPieceById(state.pieces, pieceId);
+  if (actingPiece === null || actingPiece.side !== 'player') {
+    return {
+      ...state,
+      activeSide: 'enemy',
+      selectedPieceId: null,
+      hasMovedThisTurn: false,
+      currentTurnOriginPosition: null,
+      statusMessage: `Tura ${state.turnNumber} (Wróg): przeciwnik wykonuje ruch...`,
+    };
+  }
+
+  const originPosition = actingPiece.position;
+  const movedPiecesRaw = isSamePosition(originPosition, targetPosition)
+    ? [...state.pieces]
+    : state.pieces.map((piece) =>
+        piece.id === actingPiece.id ? { ...piece, position: targetPosition } : piece
+      );
+  const piecesAfterMove = recalculatePiecesWithAuras(movedPiecesRaw);
+  const movedActor = getPieceById(piecesAfterMove, actingPiece.id);
+
+  if (movedActor === null) {
+    return state;
+  }
+
+  const targetPiece =
+    attackTargetId !== null ? getPieceById(piecesAfterMove, attackTargetId) : null;
+  const canAttackTarget =
+    targetPiece !== null &&
+    targetPiece.side === 'enemy' &&
+    getManhattanDistance(movedActor.position, targetPiece.position) <= movedActor.range;
+
+  if (canAttackTarget && targetPiece !== null) {
+    const stateAfterMove: BattleState = {
+      ...state,
+      pieces: piecesAfterMove,
+    };
+    return executePlayerAttackAndCompleteTurn(
+      stateAfterMove,
+      movedActor,
+      originPosition,
+      targetPiece
+    );
+  }
+
+  const moveLog = `T${state.turnNumber} Gracz: ${formatPieceDisplayName(movedActor)} przemieszcza się (${formatGridCoords(originPosition)} → ${formatGridCoords(movedActor.position)}).`;
+  const actionTrace: BattleActionTrace = {
+    actorId: movedActor.id,
+    side: 'player',
+    from: originPosition,
+    to: movedActor.position,
+    attackedPosition: null,
+  };
+
+  return finalizePlayerTurn(state, piecesAfterMove, movedActor.id, actionTrace, moveLog);
+}
+
 export function applyEnemyTurnAction(
   state: BattleState,
   pieceId: string,

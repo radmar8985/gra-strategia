@@ -54,8 +54,8 @@ interface PanoramaBuildingPlacement {
   readonly hitHeightPercent: number;
   readonly artScalePercent: number;
   readonly zIndex: number;
-  readonly labelLeftPercent: number;
-  readonly labelTopPercent: number;
+  readonly labelOffsetXPercent: number;
+  readonly labelOffsetYPercent: number;
   readonly preferredCardSide: 'left' | 'right';
 }
 
@@ -67,8 +67,8 @@ const PANORAMA_PLACEMENTS: Readonly<Record<BuildingId, PanoramaBuildingPlacement
     hitHeightPercent: 25.0,
     artScalePercent: 132,
     zIndex: 2,
-    labelLeftPercent: 37.4,
-    labelTopPercent: 58.2,
+    labelOffsetXPercent: 50.0,
+    labelOffsetYPercent: -6.0,
     preferredCardSide: 'right',
   },
   tavern: {
@@ -78,8 +78,8 @@ const PANORAMA_PLACEMENTS: Readonly<Record<BuildingId, PanoramaBuildingPlacement
     hitHeightPercent: 27.0,
     artScalePercent: 132,
     zIndex: 3,
-    labelLeftPercent: 69.6,
-    labelTopPercent: 67.6,
+    labelOffsetXPercent: 50.0,
+    labelOffsetYPercent: -5.5,
     preferredCardSide: 'right',
   },
   forge: {
@@ -89,8 +89,8 @@ const PANORAMA_PLACEMENTS: Readonly<Record<BuildingId, PanoramaBuildingPlacement
     hitHeightPercent: 26.5,
     artScalePercent: 134,
     zIndex: 4,
-    labelLeftPercent: 29.4,
-    labelTopPercent: 76.8,
+    labelOffsetXPercent: 48.0,
+    labelOffsetYPercent: 104.5,
     preferredCardSide: 'right',
   },
   hospital: {
@@ -100,8 +100,8 @@ const PANORAMA_PLACEMENTS: Readonly<Record<BuildingId, PanoramaBuildingPlacement
     hitHeightPercent: 26.5,
     artScalePercent: 132,
     zIndex: 5,
-    labelLeftPercent: 55.4,
-    labelTopPercent: 86.2,
+    labelOffsetXPercent: 50.0,
+    labelOffsetYPercent: 104.5,
     preferredCardSide: 'right',
   },
 };
@@ -376,7 +376,7 @@ export class CastleScreenController {
   }
 
   private renderCastlePanorama(): void {
-    const buildingSpritesMarkup = BUILDING_IDS_ORDER.map((buildingId) => {
+    const buildingUnitsMarkup = BUILDING_IDS_ORDER.map((buildingId) => {
       const definition = BUILDING_DEFINITIONS[buildingId];
       const level = this.save.buildings[buildingId];
       const placement = PANORAMA_PLACEMENTS[buildingId];
@@ -393,9 +393,21 @@ export class CastleScreenController {
         .filter((cls) => cls.length > 0)
         .join(' ');
 
+      const labelClasses = [
+        'castle-building-label-pill',
+        isBuilt ? 'castle-building-label-built' : 'castle-building-label-unbuilt',
+        isSelected ? 'castle-building-label-selected' : '',
+      ]
+        .filter((cls) => cls.length > 0)
+        .join(' ');
+
       const unbuiltMarker = !isBuilt
         ? '<span class="castle-hotspot-plot-plus" aria-hidden="true">+</span>'
         : '';
+
+      const labelInnerMarkup = isBuilt
+        ? `<span class="castle-label-lvl-circle">${level}</span><span>${definition.name} • Poz. ${level}</span>`
+        : `<span class="castle-label-plus-circle">+</span><span>${definition.name} • Plac</span>`;
 
       return `
         <button
@@ -411,45 +423,19 @@ export class CastleScreenController {
             ${createCastleBuildingGraphicMarkup(buildingId)}
           </span>
           ${unbuiltMarker}
-        </button>
-      `;
-    }).join('');
-
-    const buildingLabelsMarkup = BUILDING_IDS_ORDER.map((buildingId) => {
-      const definition = BUILDING_DEFINITIONS[buildingId];
-      const level = this.save.buildings[buildingId];
-      const placement = PANORAMA_PLACEMENTS[buildingId];
-      const isBuilt = level > 0;
-      const isSelected = this.selectedBuildingId === buildingId;
-
-      const labelClasses = [
-        'castle-building-label-pill',
-        isBuilt ? 'castle-building-label-built' : 'castle-building-label-unbuilt',
-        isSelected ? 'castle-building-label-selected' : '',
-      ]
-        .filter((cls) => cls.length > 0)
-        .join(' ');
-
-      const innerMarkup = isBuilt
-        ? `<span class="castle-label-lvl-circle">${level}</span><span>${definition.name} • Poz. ${level}</span>`
-        : `<span class="castle-label-plus-circle">+</span><span>${definition.name} • Plac</span>`;
-
-      return `
-        <button
-          type="button"
-          class="${labelClasses}"
-          data-panorama-building="${buildingId}"
-          style="left: ${placement.labelLeftPercent}%; top: ${placement.labelTopPercent}%;"
-        >
-          ${innerMarkup}
+          <span
+            class="${labelClasses}"
+            style="left: ${placement.labelOffsetXPercent}%; top: ${placement.labelOffsetYPercent}%;"
+          >
+            ${labelInnerMarkup}
+          </span>
         </button>
       `;
     }).join('');
 
     this.panoramaStageElement.innerHTML = `
       <div class="castle-panorama-vignette" aria-hidden="true"></div>
-      <div class="castle-buildings-layer">${buildingSpritesMarkup}</div>
-      <div class="castle-labels-layer">${buildingLabelsMarkup}</div>
+      <div class="castle-buildings-layer">${buildingUnitsMarkup}</div>
     `;
 
     const triggers = this.panoramaStageElement.querySelectorAll<HTMLButtonElement>(
@@ -626,9 +612,9 @@ export class CastleScreenController {
     const healCost = getRestStopHealCost(level);
     const discountPct = getHospitalHealDiscountPercent(level);
     if (level === 0) {
-      return `Po walce: +0% HP • Medyk: ${healCost} zł`;
+      return `Po walce: +0% HP • Medyk: od ${healCost} zł`;
     }
-    return `Po walce: +${healPct}% HP • Medyk: ${healCost} zł (-${discountPct}%)`;
+    return `Po walce: +${healPct}% HP • Medyk: od ${healCost} zł (-${discountPct}%)`;
   }
 
   private describeBuildingNextShort(buildingId: BuildingId, level: number): string {
@@ -670,7 +656,7 @@ export class CastleScreenController {
 
     const nextHealPct = getHospitalPostBattleHealPercent(nextLevel);
     const nextCost = getRestStopHealCost(nextLevel);
-    return `Poz. ${nextLevel}: Po walce +${nextHealPct}% HP • Medyk: ${nextCost} zł`;
+    return `Poz. ${nextLevel}: Po walce +${nextHealPct}% HP • Medyk: od ${nextCost} zł`;
   }
 
   private renderHeroesList(): void {

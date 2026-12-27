@@ -3,6 +3,7 @@ import { addUnitsFromSpawnerToArmy } from './floorMap';
 import {
   getRestStopHealCost,
   getRestStopPurchaseLimit,
+  getTotalArmyUnitCount,
 } from './metaProgression';
 import {
   FloorRunState,
@@ -15,11 +16,16 @@ import {
 export function createRestStopState(
   floorNumberCompleted: 1 | 2,
   barracksLevel = 0,
-  hospitalLevel = 0
+  hospitalLevel = 0,
+  totalArmyUnits = 0
 ): RestStopState {
   const nextFloorNumber: 2 | 3 = floorNumberCompleted === 1 ? 2 : 3;
   const purchaseLimit = getRestStopPurchaseLimit(barracksLevel);
-  const healCost = getRestStopHealCost(hospitalLevel);
+  const healCost = getRestStopHealCost(
+    hospitalLevel,
+    floorNumberCompleted,
+    totalArmyUnits
+  );
 
   return {
     floorNumberCompleted,
@@ -30,6 +36,35 @@ export function createRestStopState(
     healedAtRestStop: false,
     statusMessage: `Miniboss Piętra ${floorNumberCompleted} pokonany! Przygotuj armię przed Piętrem ${nextFloorNumber} lub ewakuuj się ze 100% złota.`,
   };
+}
+
+export function getRestStopUnitPurchaseCost(
+  floorState: FloorRunState,
+  unitType: UnitType
+): number {
+  const unitDef = UNIT_DEFINITIONS[unitType];
+  const existingCount =
+    floorState.army.find((stack) => stack.unitType === unitType)?.count ?? 0;
+  const perCopyStep =
+    ECONOMY_CONSTANTS.restStopSameUnitStepCost +
+    (unitType === 'elf' ? ECONOMY_CONSTANTS.restStopElfExtraStackStepCost : 0);
+
+  return (
+    unitDef.restStopCost +
+    floorState.restStopPurchasesMade * ECONOMY_CONSTANTS.restStopPurchaseStepCost +
+    existingCount * perCopyStep
+  );
+}
+
+export function getRestStopCurrentHealCost(
+  floorState: FloorRunState,
+  floorNumberCompleted: 1 | 2
+): number {
+  return getRestStopHealCost(
+    floorState.buildingLevels.hospital,
+    floorNumberCompleted,
+    getTotalArmyUnitCount(floorState.army)
+  );
 }
 
 export function getRemainingRestStopPurchases(restStop: RestStopState): number {
@@ -56,6 +91,7 @@ export function buyUnitAtRestStop(
 ): RestStopActionResult {
   const unitDef = UNIT_DEFINITIONS[unitType];
   const remainingPurchases = getRemainingRestStopPurchases(restStop);
+  const purchaseCost = getRestStopUnitPurchaseCost(floorState, unitType);
 
   if (remainingPurchases <= 0) {
     return {
@@ -68,12 +104,12 @@ export function buyUnitAtRestStop(
     };
   }
 
-  if (floorState.backpackGold < unitDef.restStopCost) {
+  if (floorState.backpackGold < purchaseCost) {
     return {
       floorState,
       restStop: {
         ...restStop,
-        statusMessage: `Za mało złota w plecaku na zakup: ${unitDef.name} (${unitDef.restStopCost} złota).`,
+        statusMessage: `Za mało złota w plecaku na zakup: ${unitDef.name} (${purchaseCost} złota).`,
       },
       succeeded: false,
     };
@@ -91,20 +127,27 @@ export function buyUnitAtRestStop(
     updatedStack !== undefined
       ? updatedStack.maxHp - (previousStack?.maxHp ?? 0)
       : unitDef.baseHp;
-  const nextBackpackGold = floorState.backpackGold - unitDef.restStopCost;
+  const nextBackpackGold = floorState.backpackGold - purchaseCost;
   const nextPurchasesUsed = restStop.purchasesUsed + 1;
   const nextRemaining = Math.max(0, restStop.purchaseLimit - nextPurchasesUsed);
+  const nextFloorState: FloorRunState = {
+    ...floorState,
+    army: nextArmy,
+    backpackGold: nextBackpackGold,
+    restStopPurchasesMade: floorState.restStopPurchasesMade + 1,
+  };
+  const nextHealCost = getRestStopCurrentHealCost(
+    nextFloorState,
+    restStop.floorNumberCompleted
+  );
 
   return {
-    floorState: {
-      ...floorState,
-      army: nextArmy,
-      backpackGold: nextBackpackGold,
-    },
+    floorState: nextFloorState,
     restStop: {
       ...restStop,
       purchasesUsed: nextPurchasesUsed,
-      statusMessage: `Zwerbowano +1 ${unitDef.name} (+${addedHp} HP) za ${unitDef.restStopCost} złota. Pozostały limit zakupów: ${nextRemaining}.`,
+      healCost: nextHealCost,
+      statusMessage: `Zwerbowano +1 ${unitDef.name} (+${addedHp} HP) za ${purchaseCost} złota. Pozostały limit zakupów: ${nextRemaining}.`,
     },
     succeeded: true,
   };
@@ -114,23 +157,30 @@ export function healPartyAtRestStop(
   floorState: FloorRunState,
   restStop: RestStopState
 ): RestStopActionResult {
+  const effectiveHealCost = getRestStopCurrentHealCost(
+    floorState,
+    restStop.floorNumberCompleted
+  );
+
   if (!canHealPartyAtRestStop(floorState)) {
     return {
       floorState,
       restStop: {
         ...restStop,
+        healCost: effectiveHealCost,
         statusMessage: 'Bohater i wszystkie oddziały mają już pełne HP.',
       },
       succeeded: false,
     };
   }
 
-  if (floorState.backpackGold < restStop.healCost) {
+  if (floorState.backpackGold < effectiveHealCost) {
     return {
       floorState,
       restStop: {
         ...restStop,
-        statusMessage: `Za mało złota w plecaku na leczenie armii (${restStop.healCost} złota).`,
+        healCost: effectiveHealCost,
+        statusMessage: `Za mało złota w plecaku na leczenie armii (${effectiveHealCost} złota).`,
       },
       succeeded: false,
     };
@@ -149,12 +199,13 @@ export function healPartyAtRestStop(
         currentHp: floorState.hero.maxHp,
       },
       army: healedArmy,
-      backpackGold: floorState.backpackGold - restStop.healCost,
+      backpackGold: floorState.backpackGold - effectiveHealCost,
     },
     restStop: {
       ...restStop,
+      healCost: effectiveHealCost,
       healedAtRestStop: true,
-      statusMessage: `Uleczono całą armię i bohatera do pełnego HP za ${restStop.healCost} złota.`,
+      statusMessage: `Uleczono całą armię i bohatera do pełnego HP za ${effectiveHealCost} złota.`,
     },
     succeeded: true,
   };

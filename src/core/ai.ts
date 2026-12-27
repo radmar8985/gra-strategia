@@ -1,15 +1,23 @@
 import {
   applyEnemyTurnAction,
+  applyPlayerTurnAction,
   getAttackableTargetsFromPosition,
   getEnemyHeroPiece,
   getManhattanDistance,
   getPieceById,
+  getPlayerHeroPiece,
   getReachableMovePositionsForBoard,
   isPieceBlockedByAntiSpam,
   isSamePosition,
   recalculatePiecesWithAuras,
 } from './battle';
-import { AiCandidateAction, BattleState, BoardPiece, GridPosition } from './types';
+import {
+  AiCandidateAction,
+  BattleSide,
+  BattleState,
+  BoardPiece,
+  GridPosition,
+} from './types';
 
 export const AI_SCORE_WEIGHTS = {
   killPlayerHero: 1000,
@@ -22,6 +30,17 @@ export const AI_SCORE_WEIGHTS = {
   threatToRegularAiPiece: -30,
   threatToAiHero: -120,
 } as const;
+
+function getOppositeSide(side: BattleSide): BattleSide {
+  return side === 'enemy' ? 'player' : 'enemy';
+}
+
+function getHeroPieceForSide(
+  pieces: readonly BoardPiece[],
+  side: BattleSide
+): BoardPiece | null {
+  return side === 'enemy' ? getEnemyHeroPiece(pieces) : getPlayerHeroPiece(pieces);
+}
 
 function getDistanceToNearestOpponent(
   position: GridPosition,
@@ -42,46 +61,48 @@ function getDistanceToNearestOpponent(
   return nearestDistance;
 }
 
-function canPlayerPieceReachAndAttackPosition(
+function canPieceReachAndAttackPosition(
   boardPieces: readonly BoardPiece[],
-  playerPiece: BoardPiece,
+  attackerPiece: BoardPiece,
   targetPosition: GridPosition
 ): boolean {
-  const currentDistance = getManhattanDistance(playerPiece.position, targetPosition);
-  if (currentDistance <= playerPiece.range) {
+  const currentDistance = getManhattanDistance(attackerPiece.position, targetPosition);
+  if (currentDistance <= attackerPiece.range) {
     return true;
   }
 
-  if (currentDistance > playerPiece.speed + playerPiece.range) {
+  if (currentDistance > attackerPiece.speed + attackerPiece.range) {
     return false;
   }
 
-  const reachableTiles = getReachableMovePositionsForBoard(boardPieces, playerPiece);
+  const reachableTiles = getReachableMovePositionsForBoard(boardPieces, attackerPiece);
   return reachableTiles.some(
-    (tile) => getManhattanDistance(tile, targetPosition) <= playerPiece.range
+    (tile) => getManhattanDistance(tile, targetPosition) <= attackerPiece.range
   );
 }
 
-function countPlayerThreatsToPosition(
+function countOpponentThreatsToPosition(
   boardPieces: readonly BoardPiece[],
-  survivingPlayerPieces: readonly BoardPiece[],
+  survivingOpponentPieces: readonly BoardPiece[],
   targetPosition: GridPosition
 ): number {
   let threatCount = 0;
-  for (const playerPiece of survivingPlayerPieces) {
-    if (canPlayerPieceReachAndAttackPosition(boardPieces, playerPiece, targetPosition)) {
+  for (const opponentPiece of survivingOpponentPieces) {
+    if (canPieceReachAndAttackPosition(boardPieces, opponentPiece, targetPosition)) {
       threatCount += 1;
     }
   }
   return threatCount;
 }
 
-function evaluateAiCandidate(
+function evaluateSideAiCandidate(
   preMovePieces: readonly BoardPiece[],
+  actingSide: BattleSide,
   actingPiece: BoardPiece,
   destination: GridPosition,
   attackTargetId: string | null
 ): number {
+  const opponentSide = getOppositeSide(actingSide);
   const movedPiecesRaw = isSamePosition(actingPiece.position, destination)
     ? [...preMovePieces]
     : preMovePieces.map((piece) =>
@@ -94,14 +115,14 @@ function evaluateAiCandidate(
     return Number.NEGATIVE_INFINITY;
   }
 
-  const aiHeroAfterMove = getEnemyHeroPiece(piecesAfterMove);
+  const ownHeroAfterMove = getHeroPieceForSide(piecesAfterMove, actingSide);
   let attackScore = 0;
   let battleEndsImmediately = false;
   let postActionPieces: BoardPiece[] = piecesAfterMove;
 
   if (attackTargetId !== null) {
     const targetPiece = getPieceById(piecesAfterMove, attackTargetId);
-    if (targetPiece === null) {
+    if (targetPiece === null || targetPiece.side !== opponentSide) {
       return Number.NEGATIVE_INFINITY;
     }
 
@@ -116,8 +137,8 @@ function evaluateAiCandidate(
       }
     } else {
       if (
-        aiHeroAfterMove !== null &&
-        getManhattanDistance(targetPiece.position, aiHeroAfterMove.position) <=
+        ownHeroAfterMove !== null &&
+        getManhattanDistance(targetPiece.position, ownHeroAfterMove.position) <=
           AI_SCORE_WEIGHTS.defendAiHeroMaxDistance
       ) {
         attackScore += AI_SCORE_WEIGHTS.defendAiHeroRadiusBonus;
@@ -135,14 +156,14 @@ function evaluateAiCandidate(
     }
   }
 
-  const preMovePlayerPieces = preMovePieces.filter(
-    (piece) => piece.side === 'player' && piece.currentHp > 0
+  const preMoveOpponentPieces = preMovePieces.filter(
+    (piece) => piece.side === opponentSide && piece.currentHp > 0
   );
   const distanceBefore = getDistanceToNearestOpponent(
     actingPiece.position,
-    preMovePlayerPieces
+    preMoveOpponentPieces
   );
-  const distanceAfter = getDistanceToNearestOpponent(destination, preMovePlayerPieces);
+  const distanceAfter = getDistanceToNearestOpponent(destination, preMoveOpponentPieces);
   const stepsCloser = Math.max(0, distanceBefore - distanceAfter);
   const approachScore = stepsCloser * AI_SCORE_WEIGHTS.stepCloserToEnemy;
 
@@ -150,72 +171,79 @@ function evaluateAiCandidate(
     return attackScore + approachScore;
   }
 
-  const survivingPlayerPieces = postActionPieces.filter(
-    (piece) => piece.side === 'player' && piece.currentHp > 0
+  const survivingOpponentPieces = postActionPieces.filter(
+    (piece) => piece.side === opponentSide && piece.currentHp > 0
   );
 
   let threatScore = 0;
   if (movedActor.kind === 'hero') {
-    const threatsToHero = countPlayerThreatsToPosition(
+    const threatsToHero = countOpponentThreatsToPosition(
       postActionPieces,
-      survivingPlayerPieces,
+      survivingOpponentPieces,
       destination
     );
     threatScore = threatsToHero * AI_SCORE_WEIGHTS.threatToAiHero;
   } else {
-    const threatsToUnit = countPlayerThreatsToPosition(
+    const threatsToUnit = countOpponentThreatsToPosition(
       postActionPieces,
-      survivingPlayerPieces,
+      survivingOpponentPieces,
       destination
     );
-    const postActionAiHero = getEnemyHeroPiece(postActionPieces);
-    const threatsToAiHero =
-      postActionAiHero !== null
-        ? countPlayerThreatsToPosition(
+    const postActionOwnHero = getHeroPieceForSide(postActionPieces, actingSide);
+    const threatsToOwnHero =
+      postActionOwnHero !== null
+        ? countOpponentThreatsToPosition(
             postActionPieces,
-            survivingPlayerPieces,
-            postActionAiHero.position
+            survivingOpponentPieces,
+            postActionOwnHero.position
           )
         : 0;
 
     threatScore =
       threatsToUnit * AI_SCORE_WEIGHTS.threatToRegularAiPiece +
-      threatsToAiHero * AI_SCORE_WEIGHTS.threatToAiHero;
+      threatsToOwnHero * AI_SCORE_WEIGHTS.threatToAiHero;
   }
 
   return attackScore + approachScore + threatScore;
 }
 
-export function chooseBestEnemyAiAction(
+export function chooseBestSideAiAction(
   state: BattleState,
+  side: BattleSide,
   randomSource: () => number = Math.random
 ): AiCandidateAction | null {
-  if (state.phase !== 'combat' || state.activeSide !== 'enemy') {
+  if (state.phase !== 'combat' || state.activeSide !== side) {
     return null;
   }
 
-  const availableAiPieces = state.pieces.filter(
+  const availablePieces = state.pieces.filter(
     (piece) =>
-      piece.side === 'enemy' &&
+      piece.side === side &&
       piece.currentHp > 0 &&
       !isPieceBlockedByAntiSpam(state, piece)
   );
 
   const candidates: AiCandidateAction[] = [];
 
-  for (const aiPiece of availableAiPieces) {
-    const reachableMovePositions = getReachableMovePositionsForBoard(state.pieces, aiPiece);
-    const candidatePositions: GridPosition[] = [aiPiece.position, ...reachableMovePositions];
+  for (const actingPiece of availablePieces) {
+    const reachableMovePositions = getReachableMovePositionsForBoard(
+      state.pieces,
+      actingPiece
+    );
+    const candidatePositions: GridPosition[] = [
+      actingPiece.position,
+      ...reachableMovePositions,
+    ];
 
     for (const destination of candidatePositions) {
-      const isStayingInPlace = isSamePosition(destination, aiPiece.position);
+      const isStayingInPlace = isSamePosition(destination, actingPiece.position);
       const movedPiecesRaw = isStayingInPlace
         ? [...state.pieces]
         : state.pieces.map((piece) =>
-            piece.id === aiPiece.id ? { ...piece, position: destination } : piece
+            piece.id === actingPiece.id ? { ...piece, position: destination } : piece
           );
       const simulatedPieces = recalculatePiecesWithAuras(movedPiecesRaw);
-      const simulatedActor = getPieceById(simulatedPieces, aiPiece.id);
+      const simulatedActor = getPieceById(simulatedPieces, actingPiece.id);
 
       if (simulatedActor === null) {
         continue;
@@ -228,14 +256,15 @@ export function chooseBestEnemyAiAction(
       );
 
       if (!isStayingInPlace) {
-        const moveOnlyScore = evaluateAiCandidate(
+        const moveOnlyScore = evaluateSideAiCandidate(
           state.pieces,
-          aiPiece,
+          side,
+          actingPiece,
           destination,
           null
         );
         candidates.push({
-          pieceId: aiPiece.id,
+          pieceId: actingPiece.id,
           targetPosition: destination,
           attackTargetId: null,
           score: moveOnlyScore,
@@ -243,14 +272,15 @@ export function chooseBestEnemyAiAction(
       }
 
       for (const target of targetsInRange) {
-        const moveAndAttackScore = evaluateAiCandidate(
+        const moveAndAttackScore = evaluateSideAiCandidate(
           state.pieces,
-          aiPiece,
+          side,
+          actingPiece,
           destination,
           target.id
         );
         candidates.push({
-          pieceId: aiPiece.id,
+          pieceId: actingPiece.id,
           targetPosition: destination,
           attackTargetId: target.id,
           score: moveAndAttackScore,
@@ -277,6 +307,48 @@ export function chooseBestEnemyAiAction(
   );
 
   return bestCandidates[randomIndex] ?? bestCandidates[0] ?? null;
+}
+
+export function chooseBestEnemyAiAction(
+  state: BattleState,
+  randomSource: () => number = Math.random
+): AiCandidateAction | null {
+  return chooseBestSideAiAction(state, 'enemy', randomSource);
+}
+
+export function chooseBestPlayerAiAction(
+  state: BattleState,
+  randomSource: () => number = Math.random
+): AiCandidateAction | null {
+  return chooseBestSideAiAction(state, 'player', randomSource);
+}
+
+export function executePlayerAiTurn(
+  state: BattleState,
+  randomSource: () => number = Math.random
+): BattleState {
+  if (state.phase !== 'combat' || state.activeSide !== 'player') {
+    return state;
+  }
+
+  const chosenAction = chooseBestPlayerAiAction(state, randomSource);
+  if (chosenAction === null) {
+    return {
+      ...state,
+      activeSide: 'enemy',
+      selectedPieceId: null,
+      hasMovedThisTurn: false,
+      currentTurnOriginPosition: null,
+      statusMessage: `Tura ${state.turnNumber} (Wróg): gracz nie mógł wykonać ruchu.`,
+    };
+  }
+
+  return applyPlayerTurnAction(
+    state,
+    chosenAction.pieceId,
+    chosenAction.targetPosition,
+    chosenAction.attackTargetId
+  );
 }
 
 export function executeEnemyAiTurn(

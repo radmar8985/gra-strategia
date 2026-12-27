@@ -23,7 +23,7 @@ export const UNIT_DEFINITIONS: Readonly<Record<UnitType, UnitDefinition>> = {
     baseDmg: 12,
     speed: 3,
     range: 4,
-    restStopCost: 35,
+    restStopCost: 50,
   },
   assassin: {
     type: 'assassin',

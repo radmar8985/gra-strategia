@@ -6,6 +6,8 @@ import {
   buyUnitAtRestStop,
   canHealPartyAtRestStop,
   getRemainingRestStopPurchases,
+  getRestStopCurrentHealCost,
+  getRestStopUnitPurchaseCost,
   healPartyAtRestStop,
 } from '../core/runLoop';
 import {
@@ -253,7 +255,8 @@ export class RestStopScreenController {
 
     this.shopGridElement.innerHTML = UNIT_TYPES_ORDER.map((unitType) => {
       const unitDef = UNIT_DEFINITIONS[unitType];
-      const hasEnoughGold = this.floorState.backpackGold >= unitDef.restStopCost;
+      const purchaseCost = getRestStopUnitPurchaseCost(this.floorState, unitType);
+      const hasEnoughGold = this.floorState.backpackGold >= purchaseCost;
       const canBuy = remainingPurchases > 0 && hasEnoughGold;
       const disabledAttr = canBuy ? '' : 'disabled';
       const existingStack = this.floorState.army.find((stack) => stack.unitType === unitType);
@@ -290,7 +293,7 @@ export class RestStopScreenController {
             data-buy-unit="${unitType}"
             ${disabledAttr}
           >
-            <span>WERBUJ (${unitDef.restStopCost} zł)</span>
+            <span>WERBUJ (${purchaseCost} zł)</span>
           </button>
         </article>
       `;
@@ -314,11 +317,21 @@ export class RestStopScreenController {
   }
 
   private renderHealSection(): void {
+    const effectiveHealCost = getRestStopCurrentHealCost(
+      this.floorState,
+      this.restStopState.floorNumberCompleted
+    );
+    if (this.restStopState.healCost !== effectiveHealCost) {
+      this.restStopState = {
+        ...this.restStopState,
+        healCost: effectiveHealCost,
+      };
+    }
     const needsHeal = canHealPartyAtRestStop(this.floorState);
-    const hasEnoughGold = this.floorState.backpackGold >= this.restStopState.healCost;
+    const hasEnoughGold = this.floorState.backpackGold >= effectiveHealCost;
     const canHeal = needsHeal && hasEnoughGold;
 
-    this.healCaptionElement.textContent = `Pełne uleczenie armii (${this.restStopState.healCost} zł)`;
+    this.healCaptionElement.textContent = `Pełne uleczenie armii (${effectiveHealCost} zł)`;
     this.healButton.disabled = !canHeal;
     this.healButton.className = canHeal
       ? 'ornate-btn ornate-btn-gold rest-stop-card-btn'

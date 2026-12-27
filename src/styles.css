@@ -1182,11 +1182,6 @@ body {
   justify-content: center;
   font-family: inherit;
   pointer-events: auto;
-  transition: transform 0.16s ease, filter 0.16s ease;
-}
-
-.castle-panorama-hotspot:hover {
-  transform: translate(-50%, -63.5%) scale(1.03);
 }
 
 .castle-hotspot-plot-ring {
@@ -1209,12 +1204,32 @@ body {
   );
 }
 
+.castle-hotspot-unbuilt:hover .castle-hotspot-plot-ring {
+  border-color: #ffe494;
+  box-shadow: 0 0 16px rgba(244, 202, 109, 0.55);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(244, 202, 109, 0.32) 0%,
+    rgba(12, 15, 22, 0.32) 76%
+  );
+}
+
 .castle-hotspot-built .castle-hotspot-plot-ring {
   border: 1.5px solid rgba(244, 202, 109, 0.22);
   background: radial-gradient(
     ellipse at center,
     rgba(244, 202, 109, 0.14) 0%,
     transparent 74%
+  );
+}
+
+.castle-hotspot-built:hover .castle-hotspot-plot-ring {
+  border-color: rgba(255, 228, 148, 0.78);
+  box-shadow: 0 0 16px rgba(244, 202, 109, 0.55);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(244, 202, 109, 0.3) 0%,
+    transparent 76%
   );
 }
 
@@ -1227,6 +1242,11 @@ body {
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  transition: transform 0.16s ease, filter 0.16s ease, opacity 0.16s ease;
+}
+
+.castle-panorama-hotspot:hover .castle-hotspot-artwork {
+  transform: translate(-50%, -51.5%) scale(1.035);
 }
 
 .castle-panorama-building-img,
@@ -1294,18 +1314,18 @@ body {
   justify-content: center;
   box-shadow: 0 0 12px rgba(244, 202, 109, 0.55);
   pointer-events: none;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
-.castle-labels-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 24;
-  pointer-events: none;
+.castle-panorama-hotspot:hover .castle-hotspot-plot-plus {
+  transform: translate(-50%, -50%) scale(1.1);
+  box-shadow: 0 0 18px rgba(255, 226, 140, 0.9);
 }
 
 .castle-building-label-pill {
   position: absolute;
   transform: translate(-50%, -50%);
+  z-index: 6;
   pointer-events: auto;
   cursor: pointer;
   font-family: var(--font-sans);
@@ -1314,19 +1334,24 @@ body {
   gap: 6px;
   padding: 3px 10px 3px 5px;
   border-radius: 999px;
-  background: rgba(13, 16, 23, 0.92);
-  border: 1.2px solid rgba(198, 154, 74, 0.72);
+  background: rgba(13, 16, 23, 0.93);
+  border: 1.2px solid rgba(198, 154, 74, 0.74);
   color: #f3e7ce;
   font-size: 10.8px;
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 3px 9px rgba(0, 0, 0, 0.85);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
-.castle-building-label-pill:hover {
-  border-color: #ffe294;
-  transform: translate(-50%, -50%) scale(1.04);
+.castle-panorama-hotspot:hover .castle-building-label-pill {
+  background: linear-gradient(180deg, #352712 0%, #171209 100%);
+  border-color: #ffe494;
+  color: #fff8e3;
+  box-shadow:
+    0 0 14px rgba(244, 202, 109, 0.65),
+    0 3px 10px rgba(0, 0, 0, 0.88);
+  transform: translate(-50%, -50%) scale(1.045);
 }
 
 .castle-building-label-unbuilt {
@@ -2448,8 +2473,18 @@ body {
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
+.roster-card-hoverable {
+  cursor: default;
+}
+
 .roster-card-clickable {
   cursor: pointer;
+}
+
+.roster-card-hoverable:hover,
+.roster-card-inspected {
+  border-color: rgba(232, 186, 94, 0.82);
+  background: linear-gradient(180deg, #293040 0%, #1a202c 100%);
 }
 
 .roster-card-clickable:hover {

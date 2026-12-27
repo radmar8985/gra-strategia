@@ -3,10 +3,10 @@
 ## 1. Jednostki
 Wszystkie odległości ruchu i ataku liczone są w metryce Manhattan (`|x1 - x2| + |y1 - y2|`).
 
-| Typ | Kod na planszy | Kolor | Bazowe HP | Bazowe DMG | Ruch (`speed`) | Zasięg (`range`) | Cena +1 w Przystanku |
+| Typ | Kod na planszy | Kolor | Bazowe HP | Bazowe DMG | Ruch (`speed`) | Zasięg (`range`) | Cena bazowa +1 w Przystanku |
 |---|---|---|---|---|---|---|---|
 | Krasnolud | `K` | `#4A90D9` | 40 | 10 | 2 | 1 | 30 złota |
-| Elf | `E` | `#4CAF50` | 20 | 12 | 3 | 4 | 35 złota |
+| Elf | `E` | `#4CAF50` | 20 | 12 | 3 | 4 | 50 złota |
 | Asasyn | `A` | `#9C27B0` | 24 | 16 | 4 | 1 | 40 złota |
 
 ## 2. Bohaterowie gracza
@@ -31,39 +31,43 @@ Maksymalny poziom każdego budynku w wersji Beta to `5`.
 | **Szpital** | 80 / 180 / 320 / 500 / 750 | Po każdej wygranej walce żywe jednostki i bohater automatycznie odzyskują `10% * poziom` Max HP. Koszt leczenia w Przystanku spada o `12% * poziom`. |
 
 ## 4. Ekonomia Przystanku i runa
-- **Leczenie w Przystanku:** pełne uleczenie całej armii i bohatera kosztuje bazowo `40` złota (pomniejszane przez zniżkę ze Szpitala; zaokrąglane w dół).
+- **Zakup posiłków w Przystanku:** cena zwerbowania `+1` jednostki rośnie z każdym zakupem wykonanym w bieżącym runie oraz z aktualną liczebnością posiadanego staku danego typu:
+  - `KosztZakupu = CenaBazowa + 15 * ZakupyWRunie + DopłataZaStak * PosiadanaLiczebnośćTypu`
+  - `DopłataZaStak` wynosi `+4` złota za każdego posiadanego Krasnoluda lub Asasyna oraz `+12` złota za każdego posiadanego Elfa.
+- **Leczenie w Przystanku:** pełne uleczenie całej armii i bohatera skaluje się z numerem ukończonego piętra oraz łączną liczbą żywych jednostek w armii (pomniejszane przez zniżkę ze Szpitala; zaokrąglane w dół):
+  - `KosztLeczenia = floor((25 + 15 * (UkończonePiętro - 1) + 4 * LiczbaJednostekWArmii) * (1 - 0.12 * PoziomSzpitala))`
 - **Śmierć bohatera:** gracz zachowuje `30%` Złota w plecaku (zaokrąglone w dół), reszta przepada.
 - **Ewakuacja w Przystanku:** gracz zachowuje `100%` Złota w plecaku.
-- **Wygrana na Piętrze 3:** Złoto w plecaku mnożone przez `2.0` i przelewane do Skarbca.
+- **Wygrana na Piętrze 3:** Złoto w plecaku mnożone przez `1.5` i przelewane do Skarbca.
 
 ## 5. Struktura Areny 1 (Wartości bazowe)
 
 ### Piętro 1
-- **Kupki złota:** 2 sztuki po `25` złota
+- **Kupki złota:** 2 sztuki po `16` złota
 - **Spawnery:** 2 sztuki (każdy daje `+1` do losowego typu jednostki)
 - **Zwykli wrogowie (2 oddziały):**
-  - Wróg 1A: Władca (HP 50, DMG 5, speed 2, range 1) + `Krasnolud x1`. Nagroda: `45` złota.
-  - Wróg 1B: Władca (HP 55, DMG 6, speed 2, range 1) + `Elf x1` + `Krasnolud x1`. Nagroda: `50` złota.
-- **Miniboss Piętra 1:** Dowódca (HP 85, DMG 8, speed 2, range 1) + `Krasnolud x2` + `Elf x1`. Nagroda: `90` złota.
+  - Wróg 1A: Władca (HP 48, DMG 5, speed 2, range 1) + `Krasnolud x1`. Nagroda: `22` złota.
+  - Wróg 1B: Władca (HP 54, DMG 6, speed 2, range 1) + `Elf x1` + `Krasnolud x1`. Nagroda: `26` złota.
+- **Miniboss Piętra 1:** Dowódca (HP 85, DMG 8, speed 2, range 1) + `Krasnolud x2` + `Elf x1`. Nagroda: `46` złota.
 
 ### Piętro 2
-- **Kupki złota:** 2 sztuki po `40` złota
-- **Spawnery:** 2 sztuki (każdy daje `+2` do losowego typu jednostki)
+- **Kupki złota:** 2 sztuki po `18` złota
+- **Spawnery:** 2 sztuki (każdy daje `+1` do losowego typu jednostki)
 - **Zwykli wrogowie (2 oddziały):**
-  - Wróg 2A: Władca (HP 70, DMG 7, speed 2, range 1) + `Krasnolud x2` + `Asasyn x1`. Nagroda: `65` złota.
-  - Wróg 2B: Władca (HP 75, DMG 8, speed 2, range 1) + `Elf x2` + `Krasnolud x1`. Nagroda: `70` złota.
-- **Miniboss Piętra 2:** Generał (HP 115, DMG 10, speed 2, range 1) + `Krasnolud x2` + `Elf x2` + `Asasyn x1`. Nagroda: `130` złota.
+  - Wróg 2A: Władca (HP 70, DMG 7, speed 2, range 1) + `Krasnolud x2` + `Asasyn x1`. Nagroda: `28` złota.
+  - Wróg 2B: Władca (HP 75, DMG 8, speed 2, range 1) + `Elf x2` + `Krasnolud x1`. Nagroda: `32` złota.
+- **Miniboss Piętra 2:** Generał (HP 120, DMG 11, speed 2, range 1) + `Krasnolud x2` + `Elf x2` + `Asasyn x1`. Nagroda: `54` złota.
 
 ### Piętro 3
-- **Kupki złota:** 2 sztuki po `60` złota
-- **Spawnery:** 2 sztuki (każdy daje `+2` do losowego typu jednostki)
+- **Kupki złota:** 2 sztuki po `20` złota
+- **Spawnery:** 2 sztuki (każdy daje `+1` do losowego typu jednostki)
 - **Zwykli wrogowie (2 oddziały):**
-  - Wróg 3A: Władca (HP 90, DMG 9, speed 2, range 1) + `Krasnolud x2` + `Elf x2` + `Asasyn x1`. Nagroda: `90` złota.
-  - Wróg 3B: Władca (HP 95, DMG 10, speed 2, range 1) + `Krasnolud x2` + `Asasyn x2`. Nagroda: `95` złota.
-- **Boss Ostateczny:** Arcywróg (HP 160, DMG 13, speed 2, range 2, aura `+10% DMG` dla własnych jednostek) + `Krasnolud x3` + `Elf x2` + `Asasyn x2`. Nagroda: `200` złota.
+  - Wróg 3A: Władca (HP 94, DMG 9, speed 2, range 1) + `Krasnolud x2` + `Elf x1` + `Asasyn x1`. Nagroda: `30` złota.
+  - Wróg 3B: Władca (HP 98, DMG 10, speed 2, range 1) + `Krasnolud x2` + `Asasyn x2`. Nagroda: `32` złota.
+- **Boss Ostateczny:** Arcywróg (HP 195, DMG 15, speed 2, range 2, aura `+15% DMG` dla własnych jednostek) + `Krasnolud x3` + `Elf x2` + `Asasyn x2`. Nagroda: `64` złota.
 
 ## 6. Skalowanie kolejnych Aren (Arena N >= 1)
 Dla Areny o numerze `N`:
-- HP i DMG wrogiego bohatera: `baza * (1 + 0.35 * (N - 1))`
+- HP i DMG wrogiego bohatera: `baza * (1 + 1.0 * (N - 1))`
 - Liczebność każdego staku wroga: `baza + (N - 1)`
 - Wszystkie nagrody w złocie (kupki i walki): `baza * (1 + 0.5 * (N - 1))`

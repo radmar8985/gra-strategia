@@ -13,7 +13,7 @@ Aplikacja desktopowa (domyślne okno `1280x720`, bez górnego paska menu systemo
   2. **Ulecz armię** — odnowienie HP rannych jednostek i bohatera za Złoto w plecaku.
   3. **Idź na kolejne piętro** — przejście na Piętro 2 lub 3.
   4. **Ewakuacja do Zamku** — bezpieczne zakończenie runa; 100% Złota w plecaku trafia do Skarbca.
-- **Wygrana Areny:** pokonanie Bossa Ostatecznego na Piętrze 3 kończy run zwycięstwem. Całe Złoto w plecaku jest mnożone przez premię zwycięstwa (x2.0) i trafia do Skarbca. Odblokowuje się kolejna Arena.
+- **Wygrana Areny:** pokonanie Bossa Ostatecznego na Piętrze 3 kończy run zwycięstwem. Całe Złoto w plecaku jest mnożone przez premię zwycięstwa (x1.5) i trafia do Skarbca. Odblokowuje się kolejna Arena.
 - **Przegrana (Śmierć):** śmierć bohatera gracza w dowolnej walce natychmiast kończy run. Gracz traci 70% Złota w plecaku (30% trafia do Skarbca) i wraca do Zamku.
 
 ## 2. Mapa piętra (Eksploracja)

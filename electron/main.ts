@@ -118,6 +118,7 @@ interface SavedFloorMapState {
   readonly statusMessage: string;
   readonly activeEncounterPosition: SavedGridPosition | null;
   readonly floorCleared: boolean;
+  readonly restStopPurchasesMade?: number;
 }
 
 interface SavedIntermissionData {
@@ -608,6 +609,13 @@ function validateFloorMapState(candidate: unknown): SavedFloorMapState | null {
     .filter((entry): entry is string => typeof entry === 'string')
     .slice(-5);
 
+  const restStopPurchasesMade =
+    typeof candidate.restStopPurchasesMade === 'number' &&
+    Number.isInteger(candidate.restStopPurchasesMade) &&
+    candidate.restStopPurchasesMade >= 0
+      ? candidate.restStopPurchasesMade
+      : 0;
+
   return {
     arenaNumber: Math.max(1, Math.floor(candidate.arenaNumber)),
     floorNumber: candidate.floorNumber,
@@ -625,6 +633,7 @@ function validateFloorMapState(candidate: unknown): SavedFloorMapState | null {
     statusMessage: candidate.statusMessage,
     activeEncounterPosition: null,
     floorCleared: candidate.floorCleared,
+    restStopPurchasesMade,
   };
 }
 

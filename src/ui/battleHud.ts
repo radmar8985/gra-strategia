@@ -30,7 +30,7 @@ import {
   HospitalHealReport,
   SaveSlotId,
 } from '../core/types';
-import { HERO_DEFINITIONS, HERO_IDS_ORDER } from '../data';
+import { ECONOMY_CONSTANTS, HERO_DEFINITIONS, HERO_IDS_ORDER } from '../data';
 import { assetManager } from '../render/assets';
 import { BattleCanvasRenderer } from '../render/battleRenderer';
 import {
@@ -62,6 +62,7 @@ export class BattleScreenController {
   private leaveConfirmOpen = false;
   private resultOverlayDelayPending = false;
   private hoveredTile: GridPosition | null = null;
+  private hoveredRosterPieceId: string | null = null;
   private aiTurnTimeoutId: number | null = null;
   private resultOverlayTimeoutId: number | null = null;
   private readonly renderer: BattleCanvasRenderer;
@@ -97,7 +98,11 @@ export class BattleScreenController {
 
   private readonly handleWindowResize = (): void => {
     this.renderer.configureCanvasResolution(true);
-    this.renderer.render(this.state, this.hoveredTile);
+    this.renderer.render(
+      this.state,
+      this.hoveredTile,
+      this.getHoveredRosterPiece()?.id ?? null
+    );
   };
 
   public constructor(
@@ -228,6 +233,7 @@ export class BattleScreenController {
     this.leaveConfirmOpen = false;
     this.resultOverlayDelayPending = false;
     this.hoveredTile = null;
+    this.hoveredRosterPieceId = null;
     this.state = session.initialBattleState;
     this.renderer.resetAnimations();
     this.refreshView(0);
@@ -277,6 +283,7 @@ export class BattleScreenController {
     this.cancelPendingTimers();
     this.unsubscribeAssets();
     this.hoveredTile = null;
+    this.hoveredRosterPieceId = null;
     window.removeEventListener('resize', this.handleWindowResize);
     this.renderer.destroy();
   }
@@ -449,20 +456,28 @@ export class BattleScreenController {
 
       if (changed) {
         this.hoveredTile = nextTile;
-        if (this.state.selectedPieceId === null) {
+        if (this.state.selectedPieceId === null && this.hoveredRosterPieceId === null) {
           this.renderSelectionDetails();
         }
-        this.renderer.render(this.state, this.hoveredTile);
+        this.renderer.render(
+          this.state,
+          this.hoveredTile,
+          this.getHoveredRosterPiece()?.id ?? null
+        );
       }
     });
 
     this.canvasElement.addEventListener('mouseleave', () => {
       if (this.hoveredTile !== null) {
         this.hoveredTile = null;
-        if (this.state.selectedPieceId === null) {
+        if (this.state.selectedPieceId === null && this.hoveredRosterPieceId === null) {
           this.renderSelectionDetails();
         }
-        this.renderer.render(this.state, this.hoveredTile);
+        this.renderer.render(
+          this.state,
+          this.hoveredTile,
+          this.getHoveredRosterPiece()?.id ?? null
+        );
       }
     });
 
@@ -620,6 +635,7 @@ export class BattleScreenController {
       }
       this.cancelPendingTimers();
       this.resultOverlayDelayPending = false;
+      this.hoveredRosterPieceId = null;
       this.state = this.runSession.initialBattleState;
       this.renderer.resetAnimations();
       this.refreshView(0);
@@ -628,6 +644,7 @@ export class BattleScreenController {
 
     this.cancelPendingTimers();
     this.resultOverlayDelayPending = false;
+    this.hoveredRosterPieceId = null;
     this.state = createStarterTestBattleState(this.state.selectedHeroId);
     this.renderer.resetAnimations();
     this.refreshView(0);
@@ -645,7 +662,21 @@ export class BattleScreenController {
     }
   }
 
+  private getHoveredRosterPiece(): BoardPiece | null {
+    if (this.hoveredRosterPieceId === null) {
+      return null;
+    }
+    return (
+      this.state.pieces.find(
+        (piece) => piece.id === this.hoveredRosterPieceId && piece.currentHp > 0
+      ) ?? null
+    );
+  }
+
   private refreshView(latestAnimDurationMs: number): void {
+    if (this.hoveredRosterPieceId !== null && this.getHoveredRosterPiece() === null) {
+      this.hoveredRosterPieceId = null;
+    }
     this.resolveRunVictoryIfNeeded();
     this.leaveOverlayElement.classList.toggle('hidden', !this.leaveConfirmOpen);
     this.encounterTitleElement.textContent = this.state.encounterTitle;
@@ -656,7 +687,11 @@ export class BattleScreenController {
     this.renderRosterLists();
     this.renderActionLog();
     this.renderResultOverlay();
-    this.renderer.render(this.state, this.hoveredTile);
+    this.renderer.render(
+      this.state,
+      this.hoveredTile,
+      this.getHoveredRosterPiece()?.id ?? null
+    );
     this.scheduleAiTurnIfNeeded(latestAnimDurationMs);
     this.runSession?.onBattleStateChanged?.(this.state);
   }
@@ -855,17 +890,18 @@ export class BattleScreenController {
   }
 
   private renderSelectionDetails(): void {
+    const rosterHoveredPiece = this.getHoveredRosterPiece();
     const selected = getSelectedPiece(this.state);
-    const hoveredPiece =
+    const boardHoveredPiece =
       selected === null && this.hoveredTile !== null
         ? getPieceAt(this.state, this.hoveredTile)
         : null;
-    const targetPiece = selected ?? hoveredPiece;
+    const targetPiece = rosterHoveredPiece ?? selected ?? boardHoveredPiece;
 
     this.selectionTitleElement.textContent =
-      selected !== null || hoveredPiece === null
-        ? 'WYBRANA FIGURA'
-        : 'PODGLĄD FIGURY';
+      targetPiece !== null && (selected === null || targetPiece.id !== selected.id)
+        ? 'WYBRANA FIGURA • PODGLĄD'
+        : 'WYBRANA FIGURA';
 
     if (targetPiece === null) {
       this.selectionCardElement.innerHTML = `
@@ -970,6 +1006,39 @@ export class BattleScreenController {
       })
       .join('');
 
+    const bindRosterHoverEvents = (container: HTMLElement): void => {
+      const items = container.querySelectorAll<HTMLLIElement>('li[data-piece-id]');
+      items.forEach((item) => {
+        item.addEventListener('mouseenter', () => {
+          const pieceId = item.dataset.pieceId ?? null;
+          if (pieceId === null) {
+            return;
+          }
+          this.hoveredRosterPieceId = pieceId;
+          item.classList.add('roster-card-inspected');
+          this.renderSelectionDetails();
+          this.renderer.render(
+            this.state,
+            this.hoveredTile,
+            this.getHoveredRosterPiece()?.id ?? null
+          );
+        });
+
+        item.addEventListener('mouseleave', () => {
+          const pieceId = item.dataset.pieceId ?? null;
+          item.classList.remove('roster-card-inspected');
+          if (pieceId !== null && this.hoveredRosterPieceId === pieceId) {
+            this.hoveredRosterPieceId = null;
+            this.renderSelectionDetails();
+            this.renderer.render(this.state, this.hoveredTile, null);
+          }
+        });
+      });
+    };
+
+    bindRosterHoverEvents(this.playerRosterElement);
+    bindRosterHoverEvents(this.enemyRosterElement);
+
     if (canSelectPlayerPieces) {
       const items =
         this.playerRosterElement.querySelectorAll<HTMLLIElement>('li[data-piece-id]');
@@ -980,6 +1049,7 @@ export class BattleScreenController {
             (piece) => piece.side === 'player' && piece.id === pieceId
           );
           if (targetPiece !== undefined) {
+            this.hoveredRosterPieceId = null;
             const nextState = handleBoardTileClick(this.state, targetPiece.position);
             this.applyBattleStateTransition(nextState);
           }
@@ -1016,6 +1086,7 @@ export class BattleScreenController {
     }
 
     const isSelected = this.state.selectedPieceId === livePiece.id;
+    const isInspected = this.hoveredRosterPieceId === livePiece.id;
     const isBlocked = isPieceBlockedByAntiSpam(this.state, livePiece);
     const isClickable = interactive && !isBlocked;
     const hpPercent =
@@ -1027,8 +1098,10 @@ export class BattleScreenController {
 
     const classes = [
       'roster-card',
+      'roster-card-hoverable',
       isClickable ? 'roster-card-clickable' : '',
       isSelected ? 'roster-card-selected' : '',
+      isInspected ? 'roster-card-inspected' : '',
       isBlocked ? 'roster-card-resting' : '',
     ]
       .filter((cls) => cls.length > 0)
@@ -1203,7 +1276,7 @@ export class BattleScreenController {
       if (encounter.isFinalBoss) {
         this.resultEyebrowElement.textContent = 'ARENA ZDOBYTA';
         this.resultTitleElement.textContent = 'Arcywróg pokonany!';
-        this.resultSummaryElement.textContent = `Zwycięstwo w ${this.state.turnNumber}. turze • Nagroda: +${encounter.goldReward} złota (premia zwycięstwa x2.0).`;
+        this.resultSummaryElement.textContent = `Zwycięstwo w ${this.state.turnNumber}. turze • Nagroda: +${encounter.goldReward} złota (premia zwycięstwa x${ECONOMY_CONSTANTS.victoryGoldMultiplier.toFixed(1)}).`;
         this.primaryResultLabelElement.textContent = 'PODSUMOWANIE WYPRAWY';
       } else if (encounter.isBoss) {
         this.resultEyebrowElement.textContent = `PIĘTRO ${this.runSession.floorNumber} UKOŃCZONE`;

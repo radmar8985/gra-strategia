@@ -11,6 +11,7 @@ import {
   addVaultGoldInSave,
   applyRunSummaryToSave,
   createDefaultCastleSave,
+  getTotalArmyUnitCount,
   normalizeCastleSave,
   selectArenaInSave,
   selectHeroInSave,
@@ -622,7 +623,8 @@ export class GameViewManager {
     const freshRestStop = createRestStopState(
       completedFloor,
       activeFloorState.buildingLevels.barracks,
-      activeFloorState.buildingLevels.hospital
+      activeFloorState.buildingLevels.hospital,
+      getTotalArmyUnitCount(activeFloorState.army)
     );
     this.restStopState = freshRestStop;
     this.saveActiveSlot('auto', 'intermission');

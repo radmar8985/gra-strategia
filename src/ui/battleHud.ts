@@ -5,11 +5,13 @@ import {
   forceDevBattleDefeat,
   forceDevBattleVictory,
   formatPieceDisplayName,
+  getEffectiveAttackDamage,
   getPieceAt,
   getSelectedPiece,
   handleBoardTileClick,
   healPlayerPiecesInBattle,
   isPieceBlockedByAntiSpam,
+  isRangedPieceEngagedInMelee,
   isSamePosition,
   reinforcePlayerArmyInBattle,
   selectDeploymentHero,
@@ -929,10 +931,16 @@ export class BattleScreenController {
       targetPiece.maxHp !== targetPiece.baseMaxHp
         ? ` <span class="stat-base-note">(${targetPiece.baseMaxHp})</span>`
         : '';
+    const effectiveDmgInfo = getEffectiveAttackDamage(this.state.pieces, targetPiece);
+    const meleePenaltyActive = isRangedPieceEngagedInMelee(this.state.pieces, targetPiece);
+    const displayedDmg = effectiveDmgInfo.damage;
     const dmgBaseNote =
-      targetPiece.dmg !== targetPiece.baseDmg
+      displayedDmg !== targetPiece.baseDmg
         ? ` <span class="stat-base-note">(${targetPiece.baseDmg})</span>`
         : '';
+    const meleePenaltyBadgeMarkup = meleePenaltyActive
+      ? '<div class="aura-badge aura-badge-crimson">⚠ W zwarciu: -50% DMG</div>'
+      : '';
 
     this.selectionCardElement.innerHTML = `
       <div class="selected-unit-layout">
@@ -960,7 +968,7 @@ export class BattleScreenController {
 
             <div class="stat-compact-item">
               <span class="stat-compact-label">DMG</span>
-              <span class="stat-compact-val"><strong>${targetPiece.dmg}</strong>${dmgBaseNote}</span>
+              <span class="stat-compact-val"><strong>${displayedDmg}</strong>${dmgBaseNote}</span>
             </div>
 
             <div class="stat-compact-item">
@@ -975,6 +983,7 @@ export class BattleScreenController {
           </div>
 
           ${this.formatAuraStatusMarkup(targetPiece)}
+          ${meleePenaltyBadgeMarkup}
         </div>
       </div>
     `;

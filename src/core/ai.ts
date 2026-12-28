@@ -1,13 +1,17 @@
 import {
   applyEnemyTurnAction,
   applyPlayerTurnAction,
+  BATTLE_GRID_SIZE,
   getAttackableTargetsFromPosition,
+  getEffectiveAttackDamage,
   getEnemyHeroPiece,
   getManhattanDistance,
   getPieceById,
   getPlayerHeroPiece,
   getReachableMovePositionsForBoard,
   isPieceBlockedByAntiSpam,
+  isPositionInHeroAura,
+  isRangedPieceEngagedInMelee,
   isSamePosition,
   recalculatePiecesWithAuras,
 } from './battle';
@@ -24,11 +28,24 @@ export const AI_SCORE_WEIGHTS = {
   damagePlayerHero: 60,
   defendAiHeroRadiusBonus: 80,
   defendAiHeroMaxDistance: 2,
-  killPlayerUnit: 50,
+  killPlayerUnit: 55,
   damagePlayerUnit: 25,
-  stepCloserToEnemy: 10,
-  threatToRegularAiPiece: -30,
-  threatToAiHero: -120,
+  stepCloserToEnemy: 12,
+  meleeAdvancePerStep: 22,
+  meleeForwardRowBonus: 12,
+  dwarfFrontlineBonus: 24,
+  dwarfEngageElfBonus: 48,
+  assassinTargetElfBonus: 40,
+  assassinTargetHeroBonus: 30,
+  elfMeleePenaltyAvoidance: -90,
+  heroAheadOfFrontlinePenalty: -150,
+  heroAheadPerRowPenalty: -50,
+  heroThreatDamageWeight: -3.2,
+  heroLethalThreatPenalty: -260,
+  dwarfThreatDamageWeight: -0.45,
+  assassinThreatDamageWeight: -0.9,
+  elfThreatDamageWeight: -1.35,
+  ownHeroThreatWeightForUnits: -1.2,
 } as const;
 
 function getOppositeSide(side: BattleSide): BattleSide {
@@ -42,17 +59,21 @@ function getHeroPieceForSide(
   return side === 'enemy' ? getEnemyHeroPiece(pieces) : getPlayerHeroPiece(pieces);
 }
 
-function getDistanceToNearestOpponent(
+function getForwardProgress(side: BattleSide, rowY: number): number {
+  return side === 'enemy' ? rowY : BATTLE_GRID_SIZE - 1 - rowY;
+}
+
+function getDistanceToNearestPiece(
   position: GridPosition,
-  opponentPieces: readonly BoardPiece[]
+  targets: readonly BoardPiece[]
 ): number {
-  if (opponentPieces.length === 0) {
+  if (targets.length === 0) {
     return 0;
   }
 
   let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const opponent of opponentPieces) {
-    const distance = getManhattanDistance(position, opponent.position);
+  for (const target of targets) {
+    const distance = getManhattanDistance(position, target.position);
     if (distance < nearestDistance) {
       nearestDistance = distance;
     }
@@ -61,42 +82,111 @@ function getDistanceToNearestOpponent(
   return nearestDistance;
 }
 
-function canPieceReachAndAttackPosition(
-  boardPieces: readonly BoardPiece[],
-  attackerPiece: BoardPiece,
-  targetPosition: GridPosition
-): boolean {
-  const currentDistance = getManhattanDistance(attackerPiece.position, targetPosition);
-  if (currentDistance <= attackerPiece.range) {
-    return true;
-  }
-
-  if (currentDistance > attackerPiece.speed + attackerPiece.range) {
-    return false;
-  }
-
-  const reachableTiles = getReachableMovePositionsForBoard(boardPieces, attackerPiece);
-  return reachableTiles.some(
-    (tile) => getManhattanDistance(tile, targetPosition) <= attackerPiece.range
+function createEmptyThreatGrid(): number[][] {
+  return Array.from({ length: BATTLE_GRID_SIZE }, () =>
+    Array.from({ length: BATTLE_GRID_SIZE }, () => 0)
   );
 }
 
-function countOpponentThreatsToPosition(
+function computeThreatGridForPiece(
   boardPieces: readonly BoardPiece[],
-  survivingOpponentPieces: readonly BoardPiece[],
-  targetPosition: GridPosition
-): number {
-  let threatCount = 0;
-  for (const opponentPiece of survivingOpponentPieces) {
-    if (canPieceReachAndAttackPosition(boardPieces, opponentPiece, targetPosition)) {
-      threatCount += 1;
+  attacker: BoardPiece
+): number[][] {
+  const grid = createEmptyThreatGrid();
+  const reachableTiles = getReachableMovePositionsForBoard(boardPieces, attacker);
+  const attackOrigins: GridPosition[] = [attacker.position, ...reachableTiles];
+
+  for (const origin of attackOrigins) {
+    const potentialDamage = getEffectiveAttackDamage(
+      boardPieces,
+      attacker,
+      origin
+    ).damage;
+
+    for (let dy = -attacker.range; dy <= attacker.range; dy += 1) {
+      const remainingRange = attacker.range - Math.abs(dy);
+      const targetY = origin.y + dy;
+      if (targetY < 0 || targetY >= BATTLE_GRID_SIZE) {
+        continue;
+      }
+      const row = grid[targetY];
+      if (row === undefined) {
+        continue;
+      }
+
+      for (let dx = -remainingRange; dx <= remainingRange; dx += 1) {
+        const targetX = origin.x + dx;
+        if (targetX < 0 || targetX >= BATTLE_GRID_SIZE) {
+          continue;
+        }
+        const currentValue = row[targetX] ?? 0;
+        if (potentialDamage > currentValue) {
+          row[targetX] = potentialDamage;
+        }
+      }
     }
   }
-  return threatCount;
+
+  return grid;
+}
+
+export function computeOpponentDamageThreatMap(
+  boardPieces: readonly BoardPiece[],
+  opponentSide: BattleSide
+): number[][] {
+  const totalGrid = createEmptyThreatGrid();
+  const opponents = boardPieces.filter(
+    (piece) => piece.side === opponentSide && piece.currentHp > 0
+  );
+
+  for (const opponent of opponents) {
+    const pieceGrid = computeThreatGridForPiece(boardPieces, opponent);
+    for (let y = 0; y < BATTLE_GRID_SIZE; y += 1) {
+      const totalRow = totalGrid[y];
+      const pieceRow = pieceGrid[y];
+      if (totalRow === undefined || pieceRow === undefined) {
+        continue;
+      }
+      for (let x = 0; x < BATTLE_GRID_SIZE; x += 1) {
+        totalRow[x] = (totalRow[x] ?? 0) + (pieceRow[x] ?? 0);
+      }
+    }
+  }
+
+  return totalGrid;
+}
+
+function buildThreatGridsByOpponentId(
+  boardPieces: readonly BoardPiece[],
+  opponentSide: BattleSide
+): ReadonlyMap<string, number[][]> {
+  const map = new Map<string, number[][]>();
+  for (const piece of boardPieces) {
+    if (piece.side === opponentSide && piece.currentHp > 0) {
+      map.set(piece.id, computeThreatGridForPiece(boardPieces, piece));
+    }
+  }
+  return map;
+}
+
+function getThreatDamageAtPosition(
+  threatGridsByOpponentId: ReadonlyMap<string, number[][]>,
+  position: GridPosition,
+  eliminatedOpponentId: string | null
+): number {
+  let totalDamage = 0;
+  for (const [opponentId, grid] of threatGridsByOpponentId.entries()) {
+    if (opponentId === eliminatedOpponentId) {
+      continue;
+    }
+    totalDamage += grid[position.y]?.[position.x] ?? 0;
+  }
+  return totalDamage;
 }
 
 function evaluateSideAiCandidate(
   preMovePieces: readonly BoardPiece[],
+  threatGridsByOpponentId: ReadonlyMap<string, number[][]>,
   actingSide: BattleSide,
   actingPiece: BoardPiece,
   destination: GridPosition,
@@ -118,6 +208,7 @@ function evaluateSideAiCandidate(
   const ownHeroAfterMove = getHeroPieceForSide(piecesAfterMove, actingSide);
   let attackScore = 0;
   let battleEndsImmediately = false;
+  let eliminatedOpponentId: string | null = null;
   let postActionPieces: BoardPiece[] = piecesAfterMove;
 
   if (attackTargetId !== null) {
@@ -126,14 +217,23 @@ function evaluateSideAiCandidate(
       return Number.NEGATIVE_INFINITY;
     }
 
-    const willKillTarget = targetPiece.currentHp - movedActor.dmg <= 0;
+    const { damage: dealtDamage, meleePenaltyApplied } = getEffectiveAttackDamage(
+      piecesAfterMove,
+      movedActor,
+      destination
+    );
+    const willKillTarget = targetPiece.currentHp - dealtDamage <= 0;
 
     if (targetPiece.kind === 'hero') {
       if (willKillTarget) {
         attackScore += AI_SCORE_WEIGHTS.killPlayerHero;
         battleEndsImmediately = true;
       } else {
-        attackScore += AI_SCORE_WEIGHTS.damagePlayerHero;
+        attackScore +=
+          AI_SCORE_WEIGHTS.damagePlayerHero + Math.min(45, dealtDamage * 0.9);
+        if (movedActor.unitType === 'assassin') {
+          attackScore += AI_SCORE_WEIGHTS.assassinTargetHeroBonus;
+        }
       }
     } else {
       if (
@@ -144,67 +244,245 @@ function evaluateSideAiCandidate(
         attackScore += AI_SCORE_WEIGHTS.defendAiHeroRadiusBonus;
       }
 
-      attackScore += willKillTarget
-        ? AI_SCORE_WEIGHTS.killPlayerUnit
-        : AI_SCORE_WEIGHTS.damagePlayerUnit;
+      attackScore +=
+        (willKillTarget
+          ? AI_SCORE_WEIGHTS.killPlayerUnit
+          : AI_SCORE_WEIGHTS.damagePlayerUnit) + Math.min(40, dealtDamage * 0.65);
+
+      if (movedActor.unitType === 'assassin' && targetPiece.unitType === 'elf') {
+        attackScore += AI_SCORE_WEIGHTS.assassinTargetElfBonus;
+      }
+    }
+
+    if (meleePenaltyApplied && !willKillTarget) {
+      attackScore -= 20;
     }
 
     if (willKillTarget) {
+      eliminatedOpponentId = targetPiece.id;
       postActionPieces = recalculatePiecesWithAuras(
         piecesAfterMove.filter((piece) => piece.id !== targetPiece.id)
       );
     }
   }
 
+  if (battleEndsImmediately) {
+    return attackScore;
+  }
+
   const preMoveOpponentPieces = preMovePieces.filter(
     (piece) => piece.side === opponentSide && piece.currentHp > 0
   );
-  const distanceBefore = getDistanceToNearestOpponent(
-    actingPiece.position,
-    preMoveOpponentPieces
-  );
-  const distanceAfter = getDistanceToNearestOpponent(destination, preMoveOpponentPieces);
-  const stepsCloser = Math.max(0, distanceBefore - distanceAfter);
-  const approachScore = stepsCloser * AI_SCORE_WEIGHTS.stepCloserToEnemy;
-
-  if (battleEndsImmediately) {
-    return attackScore + approachScore;
-  }
-
   const survivingOpponentPieces = postActionPieces.filter(
     (piece) => piece.side === opponentSide && piece.currentHp > 0
   );
+  const survivingOpponentElves = survivingOpponentPieces.filter(
+    (piece) => piece.kind === 'unit' && piece.unitType === 'elf'
+  );
+  const survivingOpponentHero = getHeroPieceForSide(postActionPieces, opponentSide);
 
-  let threatScore = 0;
+  const ownLivingAllies = postActionPieces.filter(
+    (piece) => piece.side === actingSide && piece.id !== movedActor.id && piece.currentHp > 0
+  );
+  const ownMeleeAllies = ownLivingAllies.filter(
+    (piece) => piece.kind === 'unit' && piece.range === 1
+  );
+  const ownDwarves = ownLivingAllies.filter(
+    (piece) => piece.kind === 'unit' && piece.unitType === 'dwarf'
+  );
+
+  const distanceBefore = getDistanceToNearestPiece(
+    actingPiece.position,
+    preMoveOpponentPieces
+  );
+  const distanceAfter = getDistanceToNearestPiece(destination, preMoveOpponentPieces);
+  const stepsCloser = Math.max(0, distanceBefore - distanceAfter);
+
+  const forwardBefore = getForwardProgress(actingSide, actingPiece.position.y);
+  const forwardAfter = getForwardProgress(actingSide, destination.y);
+  const forwardGain = Math.max(0, forwardAfter - forwardBefore);
+
+  const threatDamageAtDest = getThreatDamageAtPosition(
+    threatGridsByOpponentId,
+    destination,
+    eliminatedOpponentId
+  );
+
+  let positioningScore = 0;
+
   if (movedActor.kind === 'hero') {
-    const threatsToHero = countOpponentThreatsToPosition(
-      postActionPieces,
-      survivingOpponentPieces,
-      destination
-    );
-    threatScore = threatsToHero * AI_SCORE_WEIGHTS.threatToAiHero;
-  } else {
-    const threatsToUnit = countOpponentThreatsToPosition(
-      postActionPieces,
-      survivingOpponentPieces,
-      destination
-    );
-    const postActionOwnHero = getHeroPieceForSide(postActionPieces, actingSide);
-    const threatsToOwnHero =
-      postActionOwnHero !== null
-        ? countOpponentThreatsToPosition(
-            postActionPieces,
-            survivingOpponentPieces,
-            postActionOwnHero.position
-          )
-        : 0;
+    positioningScore += threatDamageAtDest * AI_SCORE_WEIGHTS.heroThreatDamageWeight;
+    if (threatDamageAtDest >= movedActor.currentHp) {
+      positioningScore += AI_SCORE_WEIGHTS.heroLethalThreatPenalty;
+    }
 
-    threatScore =
-      threatsToUnit * AI_SCORE_WEIGHTS.threatToRegularAiPiece +
-      threatsToOwnHero * AI_SCORE_WEIGHTS.threatToAiHero;
+    if (ownMeleeAllies.length > 0) {
+      const frontlineUnits = ownDwarves.length > 0 ? ownDwarves : ownMeleeAllies;
+      let frontlineForward = -1;
+      for (const ally of frontlineUnits) {
+        const allyForward = getForwardProgress(actingSide, ally.position.y);
+        if (allyForward > frontlineForward) {
+          frontlineForward = allyForward;
+        }
+      }
+
+      if (forwardAfter > frontlineForward) {
+        const excessRows = forwardAfter - frontlineForward;
+        positioningScore +=
+          AI_SCORE_WEIGHTS.heroAheadOfFrontlinePenalty +
+          excessRows * AI_SCORE_WEIGHTS.heroAheadPerRowPenalty;
+      }
+
+      if (forwardAfter > 2) {
+        positioningScore -= (forwardAfter - 2) * 18;
+      }
+
+      const alliesInAura = ownLivingAllies.filter((ally) =>
+        isPositionInHeroAura(ally.position, destination)
+      ).length;
+      const hasHeroAura =
+        movedActor.enemyAuraDmgBonus > 0 || movedActor.heroId !== null;
+      positioningScore += alliesInAura * (hasHeroAura ? 26 : 14);
+
+      const distToClosestAlly = getDistanceToNearestPiece(destination, ownLivingAllies);
+      if (distToClosestAlly >= 1 && distToClosestAlly <= 3) {
+        positioningScore += 12;
+      }
+    } else {
+      positioningScore += stepsCloser * AI_SCORE_WEIGHTS.stepCloserToEnemy;
+    }
+
+    return attackScore + positioningScore;
   }
 
-  return attackScore + approachScore + threatScore;
+  const postActionOwnHero = getHeroPieceForSide(postActionPieces, actingSide);
+  const ownHeroThreatDamage =
+    postActionOwnHero !== null
+      ? getThreatDamageAtPosition(
+          threatGridsByOpponentId,
+          postActionOwnHero.position,
+          eliminatedOpponentId
+        )
+      : 0;
+  positioningScore +=
+    ownHeroThreatDamage * AI_SCORE_WEIGHTS.ownHeroThreatWeightForUnits;
+
+  if (movedActor.unitType === 'dwarf') {
+    positioningScore += stepsCloser * AI_SCORE_WEIGHTS.meleeAdvancePerStep;
+    positioningScore += forwardGain * AI_SCORE_WEIGHTS.meleeForwardRowBonus;
+
+    if (postActionOwnHero !== null) {
+      const heroForward = getForwardProgress(actingSide, postActionOwnHero.position.y);
+      if (forwardAfter > heroForward) {
+        positioningScore += AI_SCORE_WEIGHTS.dwarfFrontlineBonus;
+      }
+      if (
+        forwardAfter >= heroForward &&
+        getManhattanDistance(destination, postActionOwnHero.position) <= 3
+      ) {
+        positioningScore += 10;
+      }
+      if (
+        survivingOpponentHero !== null &&
+        getManhattanDistance(destination, survivingOpponentHero.position) <
+          getManhattanDistance(postActionOwnHero.position, survivingOpponentHero.position)
+      ) {
+        positioningScore += 12;
+      }
+    }
+
+    if (survivingOpponentElves.length > 0) {
+      const elfDistBefore = getDistanceToNearestPiece(
+        actingPiece.position,
+        survivingOpponentElves
+      );
+      const elfDistAfter = getDistanceToNearestPiece(destination, survivingOpponentElves);
+      if (elfDistAfter === 1) {
+        positioningScore += AI_SCORE_WEIGHTS.dwarfEngageElfBonus;
+      } else if (elfDistAfter < elfDistBefore) {
+        positioningScore += (elfDistBefore - elfDistAfter) * 8;
+      }
+    }
+
+    positioningScore += threatDamageAtDest * AI_SCORE_WEIGHTS.dwarfThreatDamageWeight;
+    if (threatDamageAtDest >= movedActor.currentHp && eliminatedOpponentId === null) {
+      positioningScore -= 35;
+    }
+
+    return attackScore + positioningScore;
+  }
+
+  if (movedActor.unitType === 'assassin') {
+    positioningScore += stepsCloser * 18;
+    positioningScore += forwardGain * 8;
+
+    if (survivingOpponentElves.length > 0) {
+      const elfDistBefore = getDistanceToNearestPiece(
+        actingPiece.position,
+        survivingOpponentElves
+      );
+      const elfDistAfter = getDistanceToNearestPiece(destination, survivingOpponentElves);
+      if (elfDistAfter === 1) {
+        positioningScore += 36;
+      } else if (elfDistAfter < elfDistBefore) {
+        positioningScore += (elfDistBefore - elfDistAfter) * 16;
+      }
+    }
+
+    if (survivingOpponentHero !== null) {
+      const heroDistBefore = getManhattanDistance(
+        actingPiece.position,
+        survivingOpponentHero.position
+      );
+      const heroDistAfter = getManhattanDistance(
+        destination,
+        survivingOpponentHero.position
+      );
+      if (heroDistAfter < heroDistBefore) {
+        positioningScore += (heroDistBefore - heroDistAfter) * 12;
+      }
+    }
+
+    positioningScore += threatDamageAtDest * AI_SCORE_WEIGHTS.assassinThreatDamageWeight;
+    if (threatDamageAtDest >= movedActor.currentHp && eliminatedOpponentId === null) {
+      positioningScore -= 55;
+    }
+
+    return attackScore + positioningScore;
+  }
+
+  if (isRangedPieceEngagedInMelee(postActionPieces, movedActor, destination)) {
+    positioningScore += AI_SCORE_WEIGHTS.elfMeleePenaltyAvoidance;
+  }
+
+  if (attackTargetId === null) {
+    if (distanceBefore > movedActor.range && distanceAfter >= 2) {
+      positioningScore += stepsCloser * 14;
+    }
+    if (distanceAfter >= 2 && distanceAfter <= movedActor.range) {
+      positioningScore += 14;
+    }
+  }
+
+  if (ownDwarves.length > 0) {
+    let maxDwarfForward = -1;
+    for (const dwarf of ownDwarves) {
+      const dwarfForward = getForwardProgress(actingSide, dwarf.position.y);
+      if (dwarfForward > maxDwarfForward) {
+        maxDwarfForward = dwarfForward;
+      }
+    }
+    if (forwardAfter > maxDwarfForward) {
+      positioningScore -= 22;
+    }
+  }
+
+  positioningScore += threatDamageAtDest * AI_SCORE_WEIGHTS.elfThreatDamageWeight;
+  if (threatDamageAtDest >= movedActor.currentHp && eliminatedOpponentId === null) {
+    positioningScore -= 70;
+  }
+
+  return attackScore + positioningScore;
 }
 
 export function chooseBestSideAiAction(
@@ -221,6 +499,12 @@ export function chooseBestSideAiAction(
       piece.side === side &&
       piece.currentHp > 0 &&
       !isPieceBlockedByAntiSpam(state, piece)
+  );
+
+  const opponentSide = getOppositeSide(side);
+  const threatGridsByOpponentId = buildThreatGridsByOpponentId(
+    state.pieces,
+    opponentSide
   );
 
   const candidates: AiCandidateAction[] = [];
@@ -258,6 +542,7 @@ export function chooseBestSideAiAction(
       if (!isStayingInPlace) {
         const moveOnlyScore = evaluateSideAiCandidate(
           state.pieces,
+          threatGridsByOpponentId,
           side,
           actingPiece,
           destination,
@@ -274,6 +559,7 @@ export function chooseBestSideAiAction(
       for (const target of targetsInRange) {
         const moveAndAttackScore = evaluateSideAiCandidate(
           state.pieces,
+          threatGridsByOpponentId,
           side,
           actingPiece,
           destination,

@@ -32,6 +32,7 @@ export const BATTLE_GRID_SIZE = 8;
 export const ENEMY_DEPLOYMENT_ROWS: readonly [number, number] = [0, 1];
 export const PLAYER_DEPLOYMENT_ROWS: readonly [number, number] = [6, 7];
 export const MAX_ACTION_LOG_ENTRIES = 5;
+export const RANGED_MELEE_PENALTY_MULTIPLIER = 0.5;
 
 const ORTHOGONAL_DIRECTIONS: readonly GridPosition[] = [
   { x: 0, y: -1 },
@@ -389,6 +390,45 @@ export function getReachableMovePositions(
   piece: BoardPiece
 ): GridPosition[] {
   return getReachableMovePositionsForBoard(state.pieces, piece);
+}
+
+export function isRangedPieceEngagedInMelee(
+  pieces: readonly BoardPiece[],
+  piece: BoardPiece,
+  atPosition: GridPosition = piece.position
+): boolean {
+  if (piece.kind !== 'unit' || piece.unitType !== 'elf') {
+    return false;
+  }
+
+  return pieces.some(
+    (other) =>
+      other.id !== piece.id &&
+      other.side !== piece.side &&
+      other.currentHp > 0 &&
+      getManhattanDistance(atPosition, other.position) === 1
+  );
+}
+
+export function getEffectiveAttackDamage(
+  pieces: readonly BoardPiece[],
+  attacker: BoardPiece,
+  fromPosition: GridPosition = attacker.position
+): {
+  readonly damage: number;
+  readonly meleePenaltyApplied: boolean;
+} {
+  if (isRangedPieceEngagedInMelee(pieces, attacker, fromPosition)) {
+    return {
+      damage: Math.max(1, Math.floor(attacker.dmg * RANGED_MELEE_PENALTY_MULTIPLIER)),
+      meleePenaltyApplied: true,
+    };
+  }
+
+  return {
+    damage: attacker.dmg,
+    meleePenaltyApplied: false,
+  };
 }
 
 export function getAttackableTargetsFromPosition(
@@ -855,19 +895,21 @@ function buildAttackLogEntry(
   originPosition: GridPosition,
   targetBeforeHit: BoardPiece,
   targetAfterHit: BoardPiece | null,
-  damageDealt: number
+  damageDealt: number,
+  meleePenaltyApplied: boolean
 ): string {
   const movedPart = isSamePosition(originPosition, attacker.position)
     ? ''
     : ` (${formatGridCoords(originPosition)} → ${formatGridCoords(attacker.position)})`;
+  const penaltyPart = meleePenaltyApplied ? ' (w zwarciu: -50% DMG)' : '';
   const attackerName = formatPieceDisplayName(attacker);
   const targetName = formatPieceDisplayName(targetBeforeHit);
 
   if (targetAfterHit === null) {
-    return `T${turnNumber} ${sideLabel}: ${attackerName}${movedPart} zadaje ${damageDealt} obrażeń i pokonuje ${targetName}!`;
+    return `T${turnNumber} ${sideLabel}: ${attackerName}${movedPart} zadaje ${damageDealt} obrażeń${penaltyPart} i pokonuje ${targetName}!`;
   }
 
-  return `T${turnNumber} ${sideLabel}: ${attackerName}${movedPart} zadaje ${damageDealt} obrażeń ${targetName} (${targetAfterHit.currentHp}/${targetAfterHit.maxHp} HP).`;
+  return `T${turnNumber} ${sideLabel}: ${attackerName}${movedPart} zadaje ${damageDealt} obrażeń${penaltyPart} ${targetName} (${targetAfterHit.currentHp}/${targetAfterHit.maxHp} HP).`;
 }
 
 function finalizePlayerTurn(
@@ -906,7 +948,11 @@ function executePlayerAttackAndCompleteTurn(
   originPosition: GridPosition,
   target: BoardPiece
 ): BattleState {
-  const damageDealt = attacker.dmg;
+  const { damage: damageDealt, meleePenaltyApplied } = getEffectiveAttackDamage(
+    state.pieces,
+    attacker,
+    attacker.position
+  );
   const damagedTarget = applyDamageToPiece(target, damageDealt);
   const nextPiecesRaw =
     damagedTarget === null
@@ -923,7 +969,8 @@ function executePlayerAttackAndCompleteTurn(
     originPosition,
     target,
     updatedTarget,
-    damageDealt
+    damageDealt,
+    meleePenaltyApplied
   );
 
   const actionTrace: BattleActionTrace = {
@@ -1287,7 +1334,11 @@ export function applyEnemyTurnAction(
     getManhattanDistance(movedActor.position, targetPiece.position) <= movedActor.range;
 
   if (canAttackTarget && targetPiece !== null) {
-    const damageDealt = movedActor.dmg;
+    const { damage: damageDealt, meleePenaltyApplied } = getEffectiveAttackDamage(
+      piecesAfterMove,
+      movedActor,
+      movedActor.position
+    );
     const damagedTarget = applyDamageToPiece(targetPiece, damageDealt);
     const piecesAfterAttackRaw =
       damagedTarget === null
@@ -1308,7 +1359,8 @@ export function applyEnemyTurnAction(
       originPosition,
       targetPiece,
       updatedTarget,
-      damageDealt
+      damageDealt,
+      meleePenaltyApplied
     );
 
     const actionTrace: BattleActionTrace = {

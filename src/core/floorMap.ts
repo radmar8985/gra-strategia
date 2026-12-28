@@ -71,12 +71,27 @@ function appendMapEventLog(
   return [...currentLog, ...entries].slice(-MAX_MAP_EVENT_LOG_ENTRIES);
 }
 
-function rollRandomSpawnerUnitType(randomSource: () => number): UnitType {
-  const index = Math.min(
-    UNIT_TYPES_ORDER.length - 1,
-    Math.max(0, Math.floor(randomSource() * UNIT_TYPES_ORDER.length))
-  );
-  return UNIT_TYPES_ORDER[index] ?? 'dwarf';
+function rollDistinctSpawnerUnitTypes(
+  count: number,
+  randomSource: () => number
+): UnitType[] {
+  const pool: UnitType[] = [...UNIT_TYPES_ORDER];
+  const picked: UnitType[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    if (pool.length === 0) {
+      pool.push(...UNIT_TYPES_ORDER);
+    }
+    const index = Math.min(
+      pool.length - 1,
+      Math.max(0, Math.floor(randomSource() * pool.length))
+    );
+    const chosen = pool[index] ?? 'dwarf';
+    picked.push(chosen);
+    pool.splice(index, 1);
+  }
+
+  return picked;
 }
 
 function sortArmyStacks(stacks: readonly RunUnitStack[]): RunUnitStack[] {
@@ -128,6 +143,10 @@ function parseFloorMapTemplate(
   let enemyACount = 0;
   let enemyBCount = 0;
   let bossCount = 0;
+  const spawnerTypes = rollDistinctSpawnerUnitTypes(
+    floorBalance.spawnerCount,
+    randomSource
+  );
 
   const tiles: MapTile[][] = template.rows.map((rowString, y) => {
     if (rowString.length !== FLOOR_MAP_WIDTH) {
@@ -176,12 +195,13 @@ function parseFloorMapTemplate(
       }
 
       if (symbol === 'U') {
+        const spawnerUnitType = spawnerTypes[spawnerCount] ?? 'dwarf';
         spawnerCount += 1;
         return {
           position,
           kind: 'spawner',
           goldAmount: null,
-          spawnerUnitType: rollRandomSpawnerUnitType(randomSource),
+          spawnerUnitType,
           spawnerCount: floorBalance.unitsPerSpawner,
           encounter: null,
         };

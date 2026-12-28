@@ -23,7 +23,7 @@ Aplikacja desktopowa (domyślne okno `1280x720`, bez górnego paska menu systemo
   - `Góry` (przeszkoda nieprzechodnia),
   - `Start` (pozycja startowa bohatera na piętrze),
   - `Złoto` (jednorazowa kupka złota),
-  - `Spawner` (jednorazowy punkt dodający jednostki do armii; na początku runa losuje się typ jednostki w każdym spawnerze: Krasnoludy, Elfowie lub Asasyn),
+  - `Spawner` (jednorazowy punkt dodający jednostki do armii; na każdym piętrze dwa spawnery zawsze losują różne typy jednostek spośród Krasnoludów, Elfów i Asasynów, przy niezależnym losowaniu między piętrami),
   - `Wróg` (zwykły oddział przeciwnika),
   - `Boss` (Miniboss na Piętrze 1 i 2; Boss Ostateczny na Piętrze 3).
 - Brak licznika dni i brak odnawiania się spawnerów.
@@ -44,19 +44,21 @@ Aplikacja desktopowa (domyślne okno `1280x720`, bez górnego paska menu systemo
   - `MaxHP staku = BazoweHP * liczebność * mnożniki`
   - `DMG staku = BazoweDMG * liczebność * mnożniki`
   - W wersji Beta ranny stak zachowuje swoją liczebność po walce, ale zachowuje aktualne (obniżone) HP pomiędzy walkami w tym samym runie. Całkowite zbicie HP staku do 0 usuwa ten stak z armii do końca runa.
+- **Kara strzelca w zwarciu (Elf):**
+  - Jeśli w momencie strzału na sąsiednim polu (odległość Manhattan = 1) stoi jakakolwiek żywa wroga figura, Elf zadaje `50%` obrażeń (`Math.max(1, Math.floor(dmg * 0.5))`).
+  - Aktywna kara jest sygnalizowana w panelu „Wybrana figura” („W zwarciu: -50% DMG”) oraz w dzienniku akcji walki.
 - **Bohater i aura:**
   - Bohater działa na planszy jak jednostka (może się ruszać i wykonać podstawowy atak).
   - Posiada pasywną aurę działającą na wszystkie sojusznicze jednostki w promieniu 2 pól (metryka Czebyszewa, czyli obszar 5x5 wokół bohatera). Zasięg aury jest podświetlany wizualnie na planszy.
 
 ## 4. Sztuczna Inteligencja (Utility AI)
-W turze AI algorytm ocenia wszystkie legalne ruchy (wyłączając jednostkę zablokowaną zasadą anty-spamu) dla każdej żywej jednostki i bohatera AI, przyznając punkty za akcję (pozycja docelowa + ewentualny cel ataku):
-- Zabicie bohatera gracza: `+1000`
-- Atak na bohatera gracza (bez zabicia): `+60`
-- Atak na jednostkę gracza stojącą w odległości <= 2 od bohatera AI (obrona): `+80`
-- Zabicie dowolnej jednostki gracza: `+50`
-- Zadanie obrażeń zwykłej jednostce: `+25`
-- Zbliżenie się do najbliższego wroga lub bohatera gracza: `+10` za każdy krok bliżej
-- Kara za zagrożenie: `-30` za każdą jednostkę gracza, która po ruchu może dosięgnąć tę figurę AI (dla samego bohatera AI kara wynosi `-120`, aby uciekał przed zagrożeniem).
+W turze AI algorytm buduje mapę zagrożenia planszy 8x8 (sumę potencjalnych obrażeń, jakie żywe figury przeciwnika mogą zadać na dane pole w kolejnej turze) i ocenia wszystkie legalne akcje (wyłączając jednostkę zablokowaną zasadą anty-spamu) z uwzględnieniem ról taktycznych:
+- **Zabicie wrogiego bohatera:** `+1000` (priorytet absolutny).
+- **Atak i obrona:** premie za obrażenia zadane bohaterowi, zabicie lub zranienie jednostek oraz dodatkowa premia (`+80`) za atak na przeciwnika stojącego w odległości <= 2 od własnego bohatera.
+- **Bohater AI:** wysoka kara za wejście na pole zagrożone dużymi obrażeniami (szczególnie śmiertelnymi) oraz za wychodzenie przed linię własnych żywych jednostek walczących wręcz (chyba że może od razu zabić bohatera gracza lub nie ma już sojuszników wręcz); preferuje tylne rzędy w pobliżu sojuszników (obejmowanie oddziałów aurą 5x5).
+- **Krasnolud:** wyraźna premia za marsz do przodu przed własnego bohatera (budowa linii frontu), zajmowanie pozycji między przeciwnikiem a własnym bohaterem oraz podchodzenie w zwarcie z wrogim Elfem (nakładanie kary `-50% DMG`).
+- **Asasyn:** priorytet podchodzenia i atakowania wrogich strzelców (Elfów) oraz odsłoniętego bohatera przeciwnika.
+- **Elf:** unika pól sąsiadujących z figurami przeciwnika (aby nie otrzymywać kary `-50% DMG` w zwarciu) i strzela z dystansu w najbardziej opłacalny cel.
 AI wybiera akcję z najwyższą liczbą punktów (remisy rozstrzygane losowo).
 
 ## 5. Poza zakresem wersji Beta (NIE implementować)

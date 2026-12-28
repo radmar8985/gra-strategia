@@ -12,18 +12,18 @@ export const UNIT_DEFINITIONS: Readonly<Record<UnitType, UnitDefinition>> = {
     baseDmg: 10,
     speed: 2,
     range: 1,
-    restStopCost: 30,
+    restStopCost: 35,
   },
   elf: {
     type: 'elf',
     name: 'Elf',
     code: 'E',
     color: '#4CAF50',
-    baseHp: 20,
-    baseDmg: 12,
-    speed: 3,
-    range: 4,
-    restStopCost: 50,
+    baseHp: 18,
+    baseDmg: 7,
+    speed: 2,
+    range: 3,
+    restStopCost: 40,
   },
   assassin: {
     type: 'assassin',
@@ -34,7 +34,7 @@ export const UNIT_DEFINITIONS: Readonly<Record<UnitType, UnitDefinition>> = {
     baseDmg: 16,
     speed: 4,
     range: 1,
-    restStopCost: 40,
+    restStopCost: 45,
   },
 };
 

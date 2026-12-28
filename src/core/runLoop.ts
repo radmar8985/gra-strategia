@@ -45,14 +45,11 @@ export function getRestStopUnitPurchaseCost(
   const unitDef = UNIT_DEFINITIONS[unitType];
   const existingCount =
     floorState.army.find((stack) => stack.unitType === unitType)?.count ?? 0;
-  const perCopyStep =
-    ECONOMY_CONSTANTS.restStopSameUnitStepCost +
-    (unitType === 'elf' ? ECONOMY_CONSTANTS.restStopElfExtraStackStepCost : 0);
 
   return (
     unitDef.restStopCost +
     floorState.restStopPurchasesMade * ECONOMY_CONSTANTS.restStopPurchaseStepCost +
-    existingCount * perCopyStep
+    existingCount * ECONOMY_CONSTANTS.restStopSameUnitStepCost
   );
 }
 

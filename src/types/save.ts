@@ -154,6 +154,25 @@ export interface SaveSlotWritePayload {
   readonly preserveMetadata?: boolean;
 }
 
+export type UpdateStatusKind =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export type UpdateModeKind = 'setup' | 'portable';
+
+export interface AppUpdateStatus {
+  readonly status: UpdateStatusKind;
+  readonly mode: UpdateModeKind;
+  readonly currentVersion: string;
+  readonly latestVersion: string | null;
+  readonly percent: number | null;
+}
+
 export interface DesktopGameApi {
   readonly platform: string;
   readonly isDev: boolean;
@@ -162,4 +181,10 @@ export interface DesktopGameApi {
   deleteSlot(slotId: SaveSlotId): Promise<SaveSlotsFileData>;
   resetAllSaves(): Promise<SaveSlotsFileData>;
   quitApp(): Promise<void>;
+  getAppVersion(): Promise<string>;
+  checkForUpdates(): Promise<void>;
+  downloadUpdate(): Promise<void>;
+  installUpdate(): Promise<void>;
+  onUpdateStatus(callback: (status: AppUpdateStatus) => void): () => void;
+  openReleasesPage(): Promise<void>;
 }

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 
 export type SaveHeroId = 'warlord' | 'bastion' | 'herbalist';
 export type SaveUnitType = 'dwarf' | 'elf' | 'assassin';
@@ -147,6 +147,25 @@ export interface SaveSlotWritePayload {
   readonly preserveMetadata?: boolean;
 }
 
+export type UpdateStatusKind =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export type UpdateModeKind = 'setup' | 'portable';
+
+export interface AppUpdateStatus {
+  readonly status: UpdateStatusKind;
+  readonly mode: UpdateModeKind;
+  readonly currentVersion: string;
+  readonly latestVersion: string | null;
+  readonly percent: number | null;
+}
+
 export interface DesktopGameApi {
   readonly platform: string;
   readonly isDev: boolean;
@@ -155,6 +174,12 @@ export interface DesktopGameApi {
   deleteSlot(slotId: SaveSlotId): Promise<SaveSlotsFileData>;
   resetAllSaves(): Promise<SaveSlotsFileData>;
   quitApp(): Promise<void>;
+  getAppVersion(): Promise<string>;
+  checkForUpdates(): Promise<void>;
+  downloadUpdate(): Promise<void>;
+  installUpdate(): Promise<void>;
+  onUpdateStatus(callback: (status: AppUpdateStatus) => void): () => void;
+  openReleasesPage(): Promise<void>;
 }
 
 const isDevFlag = ipcRenderer.sendSync('app:is-dev') === true;
@@ -171,6 +196,30 @@ const desktopGameApi: DesktopGameApi = {
   resetAllSaves: (): Promise<SaveSlotsFileData> =>
     ipcRenderer.invoke('save:reset-all') as Promise<SaveSlotsFileData>,
   quitApp: (): Promise<void> => ipcRenderer.invoke('app:quit') as Promise<void>,
+  getAppVersion: (): Promise<string> =>
+    ipcRenderer.invoke('app:get-version') as Promise<string>,
+  checkForUpdates: (): Promise<void> =>
+    ipcRenderer.invoke('update:check') as Promise<void>,
+  downloadUpdate: (): Promise<void> =>
+    ipcRenderer.invoke('update:download') as Promise<void>,
+  installUpdate: (): Promise<void> =>
+    ipcRenderer.invoke('update:install') as Promise<void>,
+  onUpdateStatus: (callback: (status: AppUpdateStatus) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, status: AppUpdateStatus): void => {
+      callback(status);
+    };
+    ipcRenderer.on('update:status', listener);
+    void (ipcRenderer.invoke('update:get-status') as Promise<AppUpdateStatus>)
+      .then((currentStatus) => {
+        callback(currentStatus);
+      })
+      .catch(() => undefined);
+    return () => {
+      ipcRenderer.removeListener('update:status', listener);
+    };
+  },
+  openReleasesPage: (): Promise<void> =>
+    ipcRenderer.invoke('update:open-releases') as Promise<void>,
 };
 
 contextBridge.exposeInMainWorld('gameApi', desktopGameApi);

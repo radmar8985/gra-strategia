@@ -27,6 +27,13 @@ jobs:
       - name: Instalacja zależności
         run: npm ci
 
+      - name: Synchronizacja wersji z tagiem
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".TrimStart("v")
+          npm version $tagVersion --no-git-tag-version --allow-same-version
+
       - name: Weryfikacja TypeScript i budowanie aplikacji
         shell: cmd
         run: npx tsc --noEmit && npm run build
@@ -40,7 +47,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bohaterzy-mrocznej-krainy-windows
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/latest.yml
+            release/*.blockmap
           if-no-files-found: error
 
       - name: Publikacja GitHub Release
@@ -49,4 +59,6 @@ jobs:
         with:
           files: |
             release/*.exe
+            release/latest.yml
+            release/*.blockmap
           generate_release_notes: true

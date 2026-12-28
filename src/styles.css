@@ -797,6 +797,75 @@ body {
   gap: 24px;
 }
 
+.start-menu-update-dock {
+  position: absolute;
+  right: 22px;
+  bottom: 16px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 300px;
+}
+
+.start-menu-update-banner {
+  min-width: 236px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(22, 27, 38, 0.94) 0%, rgba(11, 14, 21, 0.96) 100%);
+  border: 1.5px solid rgba(214, 166, 78, 0.72);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 234, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.start-menu-update-title {
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f4e6c4;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.start-menu-update-btn {
+  width: 100%;
+  padding: 7px 12px;
+  font-size: 11px;
+}
+
+.start-menu-update-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(8, 10, 15, 0.9);
+  border: 1px solid rgba(186, 145, 72, 0.5);
+  overflow: hidden;
+}
+
+.start-menu-update-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b8842a 0%, #f4ca6d 100%);
+  transition: width 0.18s ease;
+}
+
+.start-menu-version-badge {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(236, 224, 198, 0.68);
+  letter-spacing: 0.6px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(9, 12, 18, 0.42);
+}
+
 .start-menu-logo-block {
   display: flex;
   flex-direction: column;

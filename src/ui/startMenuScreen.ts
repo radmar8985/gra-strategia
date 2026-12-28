@@ -2,6 +2,7 @@ import { getContinueSlotFromFile, SAVE_SLOT_IDS } from '../core/saveSlots';
 import { SaveSlotData, SaveSlotId, SaveSlotsFileData } from '../core/types';
 import { HERO_DEFINITIONS } from '../data';
 import { assetManager } from '../render/assets';
+import { AppUpdateStatus } from '../types';
 import { renderHeroPortraitMarkup } from './portrait';
 import { createCrestShieldSvg } from './topBar';
 
@@ -42,10 +43,14 @@ export class StartMenuScreenController {
   private slotsFile: SaveSlotsFileData;
   private readonly callbacks: StartMenuCallbacks;
   private readonly unsubscribeAssets: () => void;
+  private readonly unsubscribeUpdateStatus: (() => void) | null;
   private modalMode: StartMenuModalMode = 'closed';
   private pendingOverwriteSlotId: SaveSlotId | null = null;
   private pendingDeleteSlotId: SaveSlotId | null = null;
   private confirmTimeoutId: number | null = null;
+  private appVersion: string | null = null;
+  private updateStatus: AppUpdateStatus | null = null;
+  private downloadRequested = false;
 
   private readonly backdropImgWrapElement: HTMLElement;
   private readonly continueButton: HTMLButtonElement;
@@ -53,6 +58,8 @@ export class StartMenuScreenController {
   private readonly newGameButton: HTMLButtonElement;
   private readonly loadGameButton: HTMLButtonElement;
   private readonly quitButton: HTMLButtonElement;
+  private readonly updateBannerElement: HTMLElement;
+  private readonly versionBadgeElement: HTMLElement;
   private readonly modalOverlayElement: HTMLElement;
   private readonly modalTitleElement: HTMLElement;
   private readonly modalBodyElement: HTMLElement;
@@ -100,6 +107,14 @@ export class StartMenuScreenController {
       rootContainer,
       '#start-menu-quit-btn'
     );
+    this.updateBannerElement = this.requireElement<HTMLElement>(
+      rootContainer,
+      '#start-menu-update-banner'
+    );
+    this.versionBadgeElement = this.requireElement<HTMLElement>(
+      rootContainer,
+      '#start-menu-version-badge'
+    );
     this.modalOverlayElement = this.requireElement<HTMLElement>(
       rootContainer,
       '#start-menu-modal-overlay'
@@ -123,6 +138,29 @@ export class StartMenuScreenController {
     this.unsubscribeAssets = assetManager.subscribe(() => {
       this.refreshView();
     });
+
+    if (window.gameApi !== undefined) {
+      void window.gameApi
+        .getAppVersion()
+        .then((version) => {
+          this.appVersion = version;
+          this.renderUpdateDock();
+        })
+        .catch(() => undefined);
+
+      this.unsubscribeUpdateStatus = window.gameApi.onUpdateStatus((status) => {
+        this.updateStatus = status;
+        if (status.currentVersion.trim().length > 0) {
+          this.appVersion = status.currentVersion;
+        }
+        if (status.status !== 'available') {
+          this.downloadRequested = false;
+        }
+        this.renderUpdateDock();
+      });
+    } else {
+      this.unsubscribeUpdateStatus = null;
+    }
   }
 
   public setSlotsFile(nextFile: SaveSlotsFileData): void {
@@ -133,6 +171,9 @@ export class StartMenuScreenController {
 
   public destroy(): void {
     this.unsubscribeAssets();
+    if (this.unsubscribeUpdateStatus !== null) {
+      this.unsubscribeUpdateStatus();
+    }
     this.clearPendingConfirmations();
     window.removeEventListener('keydown', this.handleKeyDown);
   }
@@ -185,6 +226,11 @@ export class StartMenuScreenController {
             </button>
           </nav>
         </aside>
+
+        <div id="start-menu-update-dock" class="start-menu-update-dock">
+          <div id="start-menu-update-banner" class="start-menu-update-banner hidden" role="status" aria-live="polite"></div>
+          <div id="start-menu-version-badge" class="start-menu-version-badge"></div>
+        </div>
 
         <div id="start-menu-modal-overlay" class="start-menu-modal-overlay hidden" role="dialog" aria-modal="true">
           <div class="start-menu-modal-card">
@@ -334,8 +380,107 @@ export class StartMenuScreenController {
     }
   }
 
+  private renderUpdateDock(): void {
+    if (this.appVersion !== null && this.appVersion.trim().length > 0) {
+      this.versionBadgeElement.textContent = `v${this.appVersion}`;
+      this.versionBadgeElement.classList.remove('hidden');
+    } else {
+      this.versionBadgeElement.textContent = '';
+      this.versionBadgeElement.classList.add('hidden');
+    }
+
+    const status = this.updateStatus;
+    if (
+      status === null ||
+      (status.status !== 'available' &&
+        status.status !== 'downloading' &&
+        status.status !== 'downloaded')
+    ) {
+      this.updateBannerElement.classList.add('hidden');
+      this.updateBannerElement.innerHTML = '';
+      return;
+    }
+
+    const versionLabel =
+      status.latestVersion !== null && status.latestVersion.trim().length > 0
+        ? `v${status.latestVersion}`
+        : '';
+
+    this.updateBannerElement.classList.remove('hidden');
+
+    if (status.status === 'available' && status.mode === 'portable') {
+      this.updateBannerElement.innerHTML = `
+        <div class="start-menu-update-title">Dostępna aktualizacja ${versionLabel}</div>
+        <button id="start-menu-update-portable-btn" type="button" class="ornate-btn ornate-btn-gold start-menu-update-btn">
+          <span>Pobierz z GitHuba</span>
+        </button>
+      `;
+      const openBtn = this.updateBannerElement.querySelector<HTMLButtonElement>(
+        '#start-menu-update-portable-btn'
+      );
+      if (openBtn !== null) {
+        openBtn.addEventListener('click', () => {
+          void window.gameApi?.openReleasesPage();
+        });
+      }
+      return;
+    }
+
+    if (status.status === 'available') {
+      const disabledAttr = this.downloadRequested ? 'disabled' : '';
+      const btnLabel = this.downloadRequested ? 'Uruchamianie...' : 'Pobierz';
+      this.updateBannerElement.innerHTML = `
+        <div class="start-menu-update-title">Dostępna aktualizacja ${versionLabel}</div>
+        <button id="start-menu-update-download-btn" type="button" class="ornate-btn ornate-btn-gold start-menu-update-btn" ${disabledAttr}>
+          <span>${btnLabel}</span>
+        </button>
+      `;
+      const downloadBtn = this.updateBannerElement.querySelector<HTMLButtonElement>(
+        '#start-menu-update-download-btn'
+      );
+      if (downloadBtn !== null) {
+        downloadBtn.addEventListener('click', () => {
+          if (this.downloadRequested) {
+            return;
+          }
+          this.downloadRequested = true;
+          this.renderUpdateDock();
+          void window.gameApi?.downloadUpdate();
+        });
+      }
+      return;
+    }
+
+    if (status.status === 'downloading') {
+      const percent = Math.max(0, Math.min(100, status.percent ?? 0));
+      this.updateBannerElement.innerHTML = `
+        <div class="start-menu-update-title">Pobieranie ${versionLabel} • ${percent}%</div>
+        <div class="start-menu-update-progress-track">
+          <div class="start-menu-update-progress-fill" style="width: ${percent}%"></div>
+        </div>
+      `;
+      return;
+    }
+
+    this.updateBannerElement.innerHTML = `
+      <div class="start-menu-update-title">Aktualizacja ${versionLabel} gotowa</div>
+      <button id="start-menu-update-install-btn" type="button" class="ornate-btn ornate-btn-emerald start-menu-update-btn">
+        <span>Zainstaluj i uruchom ponownie</span>
+      </button>
+    `;
+    const installBtn = this.updateBannerElement.querySelector<HTMLButtonElement>(
+      '#start-menu-update-install-btn'
+    );
+    if (installBtn !== null) {
+      installBtn.addEventListener('click', () => {
+        void window.gameApi?.installUpdate();
+      });
+    }
+  }
+
   private refreshView(): void {
     this.renderBackgroundMedia();
+    this.renderUpdateDock();
 
     const continueSlot = getContinueSlotFromFile(this.slotsFile);
     if (continueSlot !== null) {

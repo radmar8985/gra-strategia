@@ -1,5 +1,7 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import fs from 'fs';
+import https from 'https';
 import os from 'os';
 import path from 'path';
 
@@ -9,6 +11,12 @@ const SAVE_FILE_NAME = 'save.json';
 const MAX_BUILDING_LEVEL = 5;
 const FLOOR_MAP_WIDTH = 12;
 const FLOOR_MAP_HEIGHT = 8;
+const GITHUB_RELEASES_URL =
+  'https://github.com/radmar8985/gra-bohaterowie-mrocznej-krainy/releases/latest';
+const GITHUB_LATEST_RELEASE_API_URL =
+  'https://api.github.com/repos/radmar8985/gra-bohaterowie-mrocznej-krainy/releases/latest';
+const UPDATE_INITIAL_CHECK_DELAY_MS = 2000;
+const UPDATE_HTTP_TIMEOUT_MS = 8000;
 
 const isSmokeTestMode = process.argv.includes(SMOKE_TEST_FLAG);
 const smokeTempUserDataDir = isSmokeTestMode
@@ -157,6 +165,25 @@ interface SaveSlotsFileData {
   readonly version: 2;
   readonly lastSlotId: SaveSlotId | null;
   readonly slots: readonly [SaveSlotData, SaveSlotData, SaveSlotData];
+}
+
+type UpdateStatusKind =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+type UpdateModeKind = 'setup' | 'portable';
+
+interface AppUpdateStatus {
+  readonly status: UpdateStatusKind;
+  readonly mode: UpdateModeKind;
+  readonly currentVersion: string;
+  readonly latestVersion: string | null;
+  readonly percent: number | null;
 }
 
 interface SmokeDomInspectionResult {
@@ -953,9 +980,314 @@ function resetAllSavesOnDisk(): SaveSlotsFileData {
   return persistSaveSlotsFile(createEmptySaveSlotsFile());
 }
 
+function isPortableRuntime(): boolean {
+  return (
+    typeof process.env.PORTABLE_EXECUTABLE_DIR === 'string' &&
+    process.env.PORTABLE_EXECUTABLE_DIR.trim().length > 0
+  );
+}
+
+function getUpdateMode(): UpdateModeKind {
+  return isPortableRuntime() ? 'portable' : 'setup';
+}
+
+function normalizeSemverParts(version: string): readonly [number, number, number] {
+  const cleaned = version.trim().replace(/^v/i, '').split('-')[0] ?? '0.0.0';
+  const rawParts = cleaned.split('.');
+  const parsePart = (value: string | undefined): number => {
+    const parsed = Number.parseInt(value ?? '0', 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  };
+  return [parsePart(rawParts[0]), parsePart(rawParts[1]), parsePart(rawParts[2])];
+}
+
+function compareSemver(first: string, second: string): number {
+  const a = normalizeSemverParts(first);
+  const b = normalizeSemverParts(second);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) {
+      return diff;
+    }
+  }
+  return 0;
+}
+
+function fetchLatestGitHubReleaseVersion(): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: string | null): void => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
+
+    try {
+      const request = https.get(
+        GITHUB_LATEST_RELEASE_API_URL,
+        {
+          headers: {
+            'User-Agent': 'Bohaterzy-Mrocznej-Krainy-Updater',
+            Accept: 'application/vnd.github+json',
+          },
+          timeout: UPDATE_HTTP_TIMEOUT_MS,
+        },
+        (response) => {
+          if (response.statusCode !== 200) {
+            response.resume();
+            finish(null);
+            return;
+          }
+
+          let rawBody = '';
+          response.setEncoding('utf8');
+          response.on('data', (chunk: string) => {
+            rawBody += chunk;
+            if (rawBody.length > 256 * 1024) {
+              request.destroy();
+              finish(null);
+            }
+          });
+          response.on('end', () => {
+            try {
+              const parsed: unknown = JSON.parse(rawBody);
+              if (
+                isRecord(parsed) &&
+                typeof parsed.tag_name === 'string' &&
+                parsed.tag_name.trim().length > 0
+              ) {
+                finish(parsed.tag_name.trim().replace(/^v/i, ''));
+                return;
+              }
+              finish(null);
+            } catch {
+              finish(null);
+            }
+          });
+          response.on('error', () => {
+            finish(null);
+          });
+        }
+      );
+
+      request.on('timeout', () => {
+        request.destroy();
+        finish(null);
+      });
+
+      request.on('error', () => {
+        finish(null);
+      });
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+let currentUpdateStatus: AppUpdateStatus = {
+  status: 'idle',
+  mode: getUpdateMode(),
+  currentVersion: app.getVersion(),
+  latestVersion: null,
+  percent: null,
+};
+let autoUpdaterInitialized = false;
+let updateCheckInFlight = false;
+
+function broadcastUpdateStatus(nextStatus: AppUpdateStatus): void {
+  currentUpdateStatus = nextStatus;
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send('update:status', nextStatus);
+    }
+  }
+}
+
+function initializeAutoUpdaterIfPackaged(): void {
+  if (
+    !app.isPackaged ||
+    isSmokeTestMode ||
+    isPortableRuntime() ||
+    autoUpdaterInitialized
+  ) {
+    return;
+  }
+
+  autoUpdaterInitialized = true;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => {
+    broadcastUpdateStatus({
+      status: 'checking',
+      mode: 'setup',
+      currentVersion: app.getVersion(),
+      latestVersion: currentUpdateStatus.latestVersion,
+      percent: null,
+    });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    broadcastUpdateStatus({
+      status: 'available',
+      mode: 'setup',
+      currentVersion: app.getVersion(),
+      latestVersion: info.version,
+      percent: null,
+    });
+  });
+
+  autoUpdater.on('update-not-available', (info) => {
+    broadcastUpdateStatus({
+      status: 'not-available',
+      mode: 'setup',
+      currentVersion: app.getVersion(),
+      latestVersion: info.version ?? null,
+      percent: null,
+    });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    const percent = Math.max(0, Math.min(100, Math.round(progress.percent)));
+    broadcastUpdateStatus({
+      status: 'downloading',
+      mode: 'setup',
+      currentVersion: app.getVersion(),
+      latestVersion: currentUpdateStatus.latestVersion,
+      percent,
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    broadcastUpdateStatus({
+      status: 'downloaded',
+      mode: 'setup',
+      currentVersion: app.getVersion(),
+      latestVersion: info.version,
+      percent: 100,
+    });
+  });
+
+  autoUpdater.on('error', () => {
+    broadcastUpdateStatus({
+      status: 'error',
+      mode: 'setup',
+      currentVersion: app.getVersion(),
+      latestVersion: currentUpdateStatus.latestVersion,
+      percent: null,
+    });
+  });
+}
+
+async function triggerUpdateCheck(): Promise<void> {
+  if (!app.isPackaged || isSmokeTestMode || updateCheckInFlight) {
+    return;
+  }
+
+  updateCheckInFlight = true;
+
+  try {
+    if (isPortableRuntime()) {
+      broadcastUpdateStatus({
+        status: 'checking',
+        mode: 'portable',
+        currentVersion: app.getVersion(),
+        latestVersion: currentUpdateStatus.latestVersion,
+        percent: null,
+      });
+
+      const latestVersion = await fetchLatestGitHubReleaseVersion();
+      if (latestVersion === null) {
+        broadcastUpdateStatus({
+          status: 'error',
+          mode: 'portable',
+          currentVersion: app.getVersion(),
+          latestVersion: null,
+          percent: null,
+        });
+        return;
+      }
+
+      if (compareSemver(latestVersion, app.getVersion()) > 0) {
+        broadcastUpdateStatus({
+          status: 'available',
+          mode: 'portable',
+          currentVersion: app.getVersion(),
+          latestVersion,
+          percent: null,
+        });
+      } else {
+        broadcastUpdateStatus({
+          status: 'not-available',
+          mode: 'portable',
+          currentVersion: app.getVersion(),
+          latestVersion,
+          percent: null,
+        });
+      }
+      return;
+    }
+
+    initializeAutoUpdaterIfPackaged();
+    await autoUpdater.checkForUpdates();
+  } catch {
+    broadcastUpdateStatus({
+      status: 'error',
+      mode: getUpdateMode(),
+      currentVersion: app.getVersion(),
+      latestVersion: currentUpdateStatus.latestVersion,
+      percent: null,
+    });
+  } finally {
+    updateCheckInFlight = false;
+  }
+}
+
 function registerIpcHandlers(): void {
   ipcMain.on('app:is-dev', (event) => {
     event.returnValue = !app.isPackaged;
+  });
+
+  ipcMain.handle('app:get-version', () => {
+    return app.getVersion();
+  });
+
+  ipcMain.handle('update:get-status', () => {
+    return currentUpdateStatus;
+  });
+
+  ipcMain.handle('update:check', async () => {
+    await triggerUpdateCheck();
+  });
+
+  ipcMain.handle('update:download', async () => {
+    if (!app.isPackaged || isSmokeTestMode || isPortableRuntime()) {
+      return;
+    }
+    initializeAutoUpdaterIfPackaged();
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch {
+      broadcastUpdateStatus({
+        status: 'error',
+        mode: 'setup',
+        currentVersion: app.getVersion(),
+        latestVersion: currentUpdateStatus.latestVersion,
+        percent: null,
+      });
+    }
+  });
+
+  ipcMain.handle('update:install', () => {
+    if (!app.isPackaged || isSmokeTestMode || isPortableRuntime()) {
+      return;
+    }
+    autoUpdater.quitAndInstall();
+  });
+
+  ipcMain.handle('update:open-releases', async () => {
+    await shell.openExternal(GITHUB_RELEASES_URL);
   });
 
   ipcMain.handle('save:load-slots', () => {
@@ -1077,6 +1409,15 @@ function buildBrowserWindow(smokeMode: boolean): BrowserWindow {
 function createMainWindow(): BrowserWindow {
   const mainWindow = buildBrowserWindow(false);
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+
+  if (app.isPackaged && !isSmokeTestMode) {
+    initializeAutoUpdaterIfPackaged();
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        void triggerUpdateCheck();
+      }, UPDATE_INITIAL_CHECK_DELAY_MS);
+    });
+  }
 
   if (devServerUrl) {
     void mainWindow.loadURL(devServerUrl);

@@ -127,7 +127,8 @@ export class CastleScreenController {
   private readonly manualSaveButton: HTMLButtonElement;
   private readonly mainMenuButton: HTMLButtonElement;
   private readonly panoramaViewportElement: HTMLElement;
-  private readonly panoramaStageElement: HTMLElement;
+  private readonly panoramaBgMediaElement: HTMLElement;
+  private readonly panoramaBuildingsLayerElement: HTMLElement;
   private readonly floatingCardHostElement: HTMLElement;
   private readonly heroesListElement: HTMLElement;
   private readonly arenaPrevButton: HTMLButtonElement;
@@ -177,9 +178,13 @@ export class CastleScreenController {
       rootContainer,
       '#castle-panorama-viewport'
     );
-    this.panoramaStageElement = this.requireElement<HTMLElement>(
+    this.panoramaBgMediaElement = this.requireElement<HTMLElement>(
       rootContainer,
-      '#castle-panorama-stage'
+      '#castle-panorama-bg-media'
+    );
+    this.panoramaBuildingsLayerElement = this.requireElement<HTMLElement>(
+      rootContainer,
+      '#castle-buildings-layer'
     );
     this.floatingCardHostElement = this.requireElement<HTMLElement>(
       rootContainer,
@@ -258,7 +263,11 @@ export class CastleScreenController {
 
         <div class="castle-main-layout">
           <section id="castle-panorama-viewport" class="castle-panorama-viewport">
-            <div id="castle-panorama-stage" class="castle-panorama-stage"></div>
+            <div id="castle-panorama-stage" class="castle-panorama-stage">
+              <div id="castle-panorama-bg-media" class="castle-panorama-bg-media" aria-hidden="true"></div>
+              <div class="castle-panorama-vignette" aria-hidden="true"></div>
+              <div id="castle-buildings-layer" class="castle-buildings-layer"></div>
+            </div>
             <div id="castle-floating-card-host" class="castle-floating-card-host"></div>
           </section>
 
@@ -366,7 +375,20 @@ export class CastleScreenController {
     this.renderFloatingUpgradeCard();
   }
 
+  private renderBackgroundMedia(): void {
+    const resolvedSrc = assetManager.getResolvedSrc('bg_castle');
+    const existingImg = this.panoramaBgMediaElement.querySelector<HTMLImageElement>('img');
+    if (resolvedSrc !== null) {
+      if (existingImg === null || existingImg.getAttribute('src') !== resolvedSrc) {
+        this.panoramaBgMediaElement.innerHTML = `<img src="${resolvedSrc}" alt="" class="screen-bg castle-panorama-bg-img" draggable="false" />`;
+      }
+    } else if (existingImg !== null) {
+      this.panoramaBgMediaElement.innerHTML = '';
+    }
+  }
+
   private refreshView(): void {
+    this.renderBackgroundMedia();
     this.vaultGoldElement.textContent = `${this.save.vaultGold}`;
     this.renderCastlePanorama();
     this.renderFloatingUpgradeCard();
@@ -433,12 +455,9 @@ export class CastleScreenController {
       `;
     }).join('');
 
-    this.panoramaStageElement.innerHTML = `
-      <div class="castle-panorama-vignette" aria-hidden="true"></div>
-      <div class="castle-buildings-layer">${buildingUnitsMarkup}</div>
-    `;
+    this.panoramaBuildingsLayerElement.innerHTML = buildingUnitsMarkup;
 
-    const triggers = this.panoramaStageElement.querySelectorAll<HTMLButtonElement>(
+    const triggers = this.panoramaBuildingsLayerElement.querySelectorAll<HTMLButtonElement>(
       'button[data-panorama-building]'
     );
     triggers.forEach((trigger) => {
@@ -527,7 +546,7 @@ export class CastleScreenController {
     const cardEl = this.floatingCardHostElement.querySelector<HTMLElement>(
       '#castle-floating-card'
     );
-    const anchorEl = this.panoramaStageElement.querySelector<HTMLElement>(
+    const anchorEl = this.panoramaBuildingsLayerElement.querySelector<HTMLElement>(
       `[data-hotspot-anchor="${buildingId}"]`
     );
     if (cardEl === null || anchorEl === null) {

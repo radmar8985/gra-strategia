@@ -327,7 +327,7 @@ export class StartMenuScreenController {
     const existingImg = this.backdropImgWrapElement.querySelector<HTMLImageElement>('img');
     if (resolvedSrc !== null) {
       if (existingImg === null || existingImg.getAttribute('src') !== resolvedSrc) {
-        this.backdropImgWrapElement.innerHTML = `<img src="${resolvedSrc}" alt="" class="start-menu-bg-img" draggable="false" />`;
+        this.backdropImgWrapElement.innerHTML = `<img src="${resolvedSrc}" alt="" class="screen-bg start-menu-bg-img" draggable="false" />`;
       }
     } else if (existingImg !== null) {
       this.backdropImgWrapElement.innerHTML = '';

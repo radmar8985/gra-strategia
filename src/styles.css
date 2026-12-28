@@ -748,25 +748,29 @@ body {
   padding: 28px 54px;
 }
 
-.start-menu-bg-media {
+.screen-bg {
   position: absolute;
   inset: 0;
-  z-index: 0;
-  background-color: #0b0e14;
-  background-image: var(
-    --asset-bg-menu,
-    radial-gradient(circle at 62% 38%, #2c3b4e 0%, #141b26 56%, #080a0f 100%)
-  );
-  background-size: cover;
-  background-position: center;
-}
-
-.start-menu-bg-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
   display: block;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+.start-menu-bg-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-color: #0b0e14;
+  background-image: radial-gradient(circle at 62% 38%, #2c3b4e 0%, #141b26 56%, #080a0f 100%);
+}
+
+.start-menu-bg-img {
+  object-position: center;
 }
 
 .start-menu-left-vignette {
@@ -1144,13 +1148,18 @@ body {
   top: 0;
   width: 106%;
   height: 100%;
-  background-image: var(
-    --asset-bg-castle,
-    linear-gradient(180deg, #273445 0%, #3a463c 55%, #252b26 100%)
-  );
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-  background-position: center;
+  background: linear-gradient(180deg, #273445 0%, #3a463c 55%, #252b26 100%);
+}
+
+.castle-panorama-bg-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.castle-panorama-bg-img {
+  object-position: center;
 }
 
 .castle-panorama-vignette {
@@ -1836,14 +1845,19 @@ body {
   flex-direction: column;
   justify-content: flex-end;
   background-color: #111620;
-  background-image: var(
-    --asset-bg-intermission,
-    radial-gradient(circle at 50% 58%, #3c2614 0%, #10141e 75%)
-  );
-  background-size: cover;
-  background-position: center 44%;
-  background-repeat: no-repeat;
+  background-image: radial-gradient(circle at 50% 58%, #3c2614 0%, #10141e 75%);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+
+.rest-stop-bg-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.rest-stop-bg-img {
+  object-position: center 44%;
 }
 
 .rest-stop-bottom-gradient {

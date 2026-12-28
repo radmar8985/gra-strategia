@@ -38,6 +38,7 @@ export class RestStopScreenController {
   private readonly callbacks: RestStopScreenCallbacks;
   private readonly unsubscribeAssets: () => void;
 
+  private readonly bgMediaElement: HTMLElement;
   private readonly titleElement: HTMLElement;
   private readonly backpackGoldHeaderElement: HTMLElement;
   private readonly manualSaveButton: HTMLButtonElement;
@@ -67,6 +68,10 @@ export class RestStopScreenController {
     assetManager.preloadAll();
     rootContainer.innerHTML = this.createLayoutMarkup();
 
+    this.bgMediaElement = this.requireElement<HTMLElement>(
+      rootContainer,
+      '#rest-stop-bg-media'
+    );
     this.titleElement = this.requireElement<HTMLElement>(rootContainer, '#rest-stop-title');
     this.backpackGoldHeaderElement = this.requireElement<HTMLElement>(
       rootContainer,
@@ -159,6 +164,7 @@ export class RestStopScreenController {
 
         <div class="expedition-main-layout">
           <section class="rest-stop-camp-stage">
+            <div id="rest-stop-bg-media" class="rest-stop-bg-media" aria-hidden="true"></div>
             <div class="rest-stop-bottom-gradient" aria-hidden="true"></div>
 
             <div class="rest-stop-bottom-dock">
@@ -227,7 +233,20 @@ export class RestStopScreenController {
     });
   }
 
+  private renderBackgroundMedia(): void {
+    const resolvedSrc = assetManager.getResolvedSrc('bg_intermission');
+    const existingImg = this.bgMediaElement.querySelector<HTMLImageElement>('img');
+    if (resolvedSrc !== null) {
+      if (existingImg === null || existingImg.getAttribute('src') !== resolvedSrc) {
+        this.bgMediaElement.innerHTML = `<img src="${resolvedSrc}" alt="" class="screen-bg rest-stop-bg-img" draggable="false" />`;
+      }
+    } else if (existingImg !== null) {
+      this.bgMediaElement.innerHTML = '';
+    }
+  }
+
   private refreshView(): void {
+    this.renderBackgroundMedia();
     const remainingPurchases = getRemainingRestStopPurchases(this.restStopState);
 
     this.titleElement.textContent = `Arena ${this.floorState.arenaNumber} • Przystanek`;

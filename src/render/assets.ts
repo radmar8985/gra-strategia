@@ -58,7 +58,6 @@ export interface AssetManifestEntry {
   readonly src: string;
   readonly fallbackSrc?: string;
   readonly priorityCandidates?: readonly string[];
-  readonly cssVarName?: string;
   readonly spriteSheet: SpriteSheetConfig;
   readonly animations?: UnitSpriteAnimationSet;
 }
@@ -95,7 +94,6 @@ export const ASSET_MANIFEST: Readonly<Record<AssetKey, AssetManifestEntry>> = {
       './assets/backgrounds/menu-bg.jpeg',
       './assets/backgrounds/menu-bg.png',
     ],
-    cssVarName: '--asset-bg-menu',
     spriteSheet: {
       src: './assets/backgrounds/menu.jpeg',
       frameWidth: 2688,
@@ -109,7 +107,6 @@ export const ASSET_MANIFEST: Readonly<Record<AssetKey, AssetManifestEntry>> = {
     category: 'background',
     src: './assets/backgrounds/zamek.jpeg',
     fallbackSrc: './assets/backgrounds/castle-bg.png',
-    cssVarName: '--asset-bg-castle',
     spriteSheet: {
       src: './assets/backgrounds/zamek.jpeg',
       frameWidth: 2688,
@@ -123,7 +120,6 @@ export const ASSET_MANIFEST: Readonly<Record<AssetKey, AssetManifestEntry>> = {
     category: 'background',
     src: './assets/backgrounds/przystanek.jpeg',
     fallbackSrc: './assets/backgrounds/intermission-bg.png',
-    cssVarName: '--asset-bg-intermission',
     spriteSheet: {
       src: './assets/backgrounds/przystanek.jpeg',
       frameWidth: 2688,
@@ -278,6 +274,17 @@ function expandExtensionCandidates(src: string): string[] {
     }
   }
   return ordered;
+}
+
+function resolveAssetUrl(relativeSrc: string): string {
+  if (typeof window !== 'undefined' && typeof window.location?.href === 'string') {
+    try {
+      return new URL(relativeSrc, window.location.href).href;
+    } catch {
+      return relativeSrc;
+    }
+  }
+  return relativeSrc;
 }
 
 function buildCandidateUrls(entry: AssetManifestEntry): string[] {
@@ -457,6 +464,7 @@ export class AssetManager {
     }
 
     const img = new Image();
+    const resolvedCandidateUrl = resolveAssetUrl(candidateSrc);
 
     const finalizeLoaded = (): void => {
       if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
@@ -468,14 +476,7 @@ export class AssetManager {
       record.image = img;
       record.width = img.naturalWidth;
       record.height = img.naturalHeight;
-      record.resolvedSrc = candidateSrc;
-
-      if (entry.cssVarName !== undefined && typeof document !== 'undefined') {
-        document.documentElement.style.setProperty(
-          entry.cssVarName,
-          `url("${candidateSrc}")`
-        );
-      }
+      record.resolvedSrc = img.currentSrc.length > 0 ? img.currentSrc : resolvedCandidateUrl;
 
       this.scheduleNotify();
     };
@@ -499,7 +500,7 @@ export class AssetManager {
       this.tryLoadCandidate(entry, record, candidates, index + 1);
     };
 
-    img.src = candidateSrc;
+    img.src = resolvedCandidateUrl;
   }
 
   private scheduleNotify(): void {
